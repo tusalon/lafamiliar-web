@@ -33,7 +33,7 @@
 <div id="panel" style="display:none">
   <h1>Pedidos <small id="total"></small></h1>
   <table>
-    <thead><tr><th>Ref</th><th>Cliente</th><th>Beneficiario</th><th>Combo</th><th>$</th><th>Estado</th><th></th></tr></thead>
+    <thead><tr><th>Ref</th><th>Cliente</th><th>Beneficiario</th><th>Combo</th><th>Importe</th><th>Estado</th><th></th></tr></thead>
     <tbody id="filas"></tbody>
   </table>
 </div>
@@ -70,7 +70,7 @@ async function cargar() {
       <td>${esc(p.profiles?.nombre)}<br><small>${esc(p.profiles?.telefono)}</small></td>
       <td>${esc(p.beneficiario_nombre)}<br><small>${esc(p.beneficiario_telefono)} · ${esc(p.beneficiario_direccion)}</small></td>
       <td>${p.combo_nombre}</td>
-      <td><strong>${Number(p.amount).toFixed(2)}</strong></td>
+      <td><strong>${Number(p.amount).toFixed(2)} ${p.currency}</strong></td>
       <td><span class="tag ${p.status}">${p.status}</span>${p.paid_at ? `<br><small>${new Date(p.paid_at).toLocaleString('es')}</small>` : ''}</td>
       <td>${p.status === 'pagado' ? `<button onclick="entregar(${p.id})">Entregado</button>` : ''}</td>
     </tr>`).join('');

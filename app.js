@@ -85,15 +85,15 @@ async function cargarCombos() {
   combos = data || [];
   $('lista-combos').innerHTML = combos.map(c => `
     <div class="combo" data-id="${c.id}">
-      <div><strong>${c.nombre}</strong><div class="desc">${c.descripcion || ''}${c.envio > 0 ? ` · envío $${c.envio}` : ''}</div></div>
-      <div class="precio">$${(Number(c.precio) + Number(c.envio)).toFixed(0)}</div>
+      <div><strong>${c.nombre}</strong><div class="desc">${c.descripcion || ''}${c.envio > 0 ? ` · envío €${c.envio}` : ''}</div></div>
+      <div class="precio">€${(Number(c.precio) + Number(c.envio)).toFixed(0)}</div>
     </div>`).join('');
   document.querySelectorAll('.combo').forEach(el => el.onclick = () => {
     document.querySelectorAll('.combo').forEach(x => x.classList.remove('sel'));
     el.classList.add('sel');
     comboSel = combos.find(c => c.id == el.dataset.id);
     $('btn-pagar').disabled = false;
-    $('btn-pagar').textContent = `Pagar $${(Number(comboSel.precio) + Number(comboSel.envio)).toFixed(2)} con tarjeta`;
+    $('btn-pagar').textContent = `Pagar €${(Number(comboSel.precio) + Number(comboSel.envio)).toFixed(2)} con tarjeta`;
   });
 }
 
@@ -131,7 +131,7 @@ async function cargarPedidos() {
   $('lista-pedidos').innerHTML = data.map(p => `
     <div class="pedido">
       <span>${p.combo_nombre}<br><small style="color:#a8a29e">${new Date(p.created_at).toLocaleDateString('es')} · ${p.reference || ''}</small></span>
-      <span><strong>$${Number(p.amount).toFixed(2)}</strong> <span class="tag ${p.status}">${p.status}</span></span>
+      <span><strong>${Number(p.amount).toFixed(2)} ${p.currency}</strong> <span class="tag ${p.status}">${p.status}</span></span>
     </div>`).join('');
 }
 
