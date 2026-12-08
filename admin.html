@@ -43,6 +43,7 @@
     <button id="wa-copiar" class="sec">Copiar cuestionario</button>
     <select id="wa-anterior"><option value="">Repetir un cliente anterior…</option></select>
     <textarea id="wa-texto" rows="8" placeholder="Pega aquí la respuesta del cliente"></textarea>
+    <select id="wa-combo"></select>
     <button id="wa-revisar">Revisar datos</button>
     <div id="wa-resumen" aria-live="polite"></div>
     <button id="wa-crear" style="display:none">Crear enlace de pago</button>
@@ -81,6 +82,10 @@ async function cargar() {
   ]);
   if (o.error || pr.error || co.error) { $('err').textContent = 'No se pudieron cargar los pedidos.'; return; }
   combos = co.data;
+  const elegido = $('wa-combo').value;
+  $('wa-combo').innerHTML = '<option value="">Elige el combo…</option>' + combos.map(c =>
+    `<option value="${c.id}">${esc(c.nombre)} — $${Number(c.precio) + Number(c.envio)}</option>`).join('');
+  $('wa-combo').value = elegido;
   // Clientes que ya pidieron por WhatsApp: el pedido más reciente de cada correo
   anteriores = [...new Map(o.data.filter(p => p.facturacion?.email).reverse().map(p => [p.facturacion.email, p])).values()];
   $('wa-anterior').innerHTML = '<option value="">Repetir un cliente anterior…</option>' + anteriores.map((p, i) =>
@@ -113,38 +118,40 @@ let combos = [], anteriores = [], leido = null, enlace = null;
 const wa = (texto, telefono = '') => window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(texto)}`, '_blank');
 const reiniciar = () => { leido = enlace = null; $('wa-resumen').textContent = ''; $('wa-crear').style.display = $('wa-enviar').style.display = 'none'; };
 
-$('wa-pedir').onclick = () => wa(cuestionario(combos));
-$('wa-copiar').onclick = async () => { await navigator.clipboard.writeText(cuestionario(combos)); $('wa-copiar').textContent = '¡Copiado!'; };
-$('wa-texto').oninput = reiniciar;
+$('wa-pedir').onclick = () => wa(cuestionario());
+$('wa-copiar').onclick = async () => { await navigator.clipboard.writeText(cuestionario()); $('wa-copiar').textContent = '¡Copiado!'; };
+$('wa-texto').oninput = $('wa-combo').onchange = reiniciar;
 $('wa-anterior').onchange = () => {
   const p = anteriores[$('wa-anterior').value];
   if (!p) return;
   const f = p.facturacion;
-  // El combo y la aceptación se piden de nuevo en cada compra
-  $('wa-texto').value = cuestionario(combos, {
-    ...f, dateOfBirth: f.dateOfBirth.split('-').reverse().join('/'),
-    beneficiario_nombre: p.beneficiario_nombre, beneficiario_telefono: p.beneficiario_telefono, beneficiario_direccion: p.beneficiario_direccion,
-  });
+  $('wa-texto').value = [
+    `Nombre: ${f.name}`, `Apellidos: ${f.lastName}`, f.email, f.phone, f.address, `Ciudad: ${f.city}`, f.postCode,
+    `País: ${PAISES[f.countryIso]?.[0] ?? ''}`, f.dateOfBirth,
+    'Recibe', p.beneficiario_nombre, p.beneficiario_telefono, p.beneficiario_direccion,
+  ].filter(Boolean).join('\n');
   reiniciar();
 };
 
 $('wa-revisar').onclick = () => {
   reiniciar();
-  const r = leerRespuesta($('wa-texto').value, combos);
+  const r = leerRespuesta($('wa-texto').value);
   const d = r.datos;
+  const combo = combos.find(c => c.id == $('wa-combo').value);
+  if (!combo) r.faltan.unshift('Elegir el combo');
   if (r.faltan.length) {
     $('wa-resumen').textContent = 'Falta o no se entiende:\n• ' + r.faltan.join('\n• ') + '\n\nCorrígelo arriba y vuelve a revisar.';
     return;
   }
-  leido = r;
+  leido = { datos: d, combo };
   const nacio = new Date(d.dateOfBirth + 'T00:00').toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' });
   $('wa-resumen').textContent = [
-    `${r.combo.nombre}: $${Number(r.combo.precio) + Number(r.combo.envio)}`,
-    `Paga: ${d.name} ${d.lastName} · ${d.email} · ${d.phone}`,
-    `${d.address}, ${d.city} ${d.postCode}, ${d.countryIso}`,
-    `Nació el ${nacio}`,
-    `Recibe: ${d.beneficiario_nombre} · ${d.beneficiario_telefono || ''}`,
-    d.beneficiario_direccion,
+    'Revisa que cada dato esté en su sitio:',
+    `${combo.nombre}: $${Number(combo.precio) + Number(combo.envio)}`,
+    `Nombre: ${d.name}`, `Apellidos: ${d.lastName}`, `Correo: ${d.email}`, `Teléfono: ${d.phone}`,
+    `Dirección: ${d.address}`, `Ciudad: ${d.city}`, `Código postal: ${d.postCode}`, `País: ${d.countryIso}`,
+    `Nacimiento: ${nacio}`,
+    '', `Recibe: ${d.beneficiario_nombre}`, `Teléfono en Cuba: ${d.beneficiario_telefono}`, `Dirección en Cuba: ${d.beneficiario_direccion}`,
   ].join('\n');
   $('wa-crear').style.display = 'inline-block';
 };
@@ -153,7 +160,8 @@ $('wa-crear').onclick = async () => {
   const d = leido.datos;
   $('wa-crear').disabled = true;
   const { data, error } = await sb.functions.invoke('crear-cobro', { body: {
-    para_cliente: true, acepta: d.acepta, combo_id: leido.combo.id, facturacion: Object.fromEntries(
+    // La aceptación va en el aviso del cuestionario y en el mensaje del enlace
+    para_cliente: true, acepta: true, combo_id: leido.combo.id, facturacion: Object.fromEntries(
       ['name', 'lastName', 'email', 'phone', 'countryIso', 'address', 'city', 'postCode', 'dateOfBirth'].map(k => [k, d[k]])),
     beneficiario_nombre: d.beneficiario_nombre, beneficiario_telefono: d.beneficiario_telefono, beneficiario_direccion: d.beneficiario_direccion,
   } });
@@ -170,7 +178,7 @@ $('wa-crear').onclick = async () => {
   await cargar();
 };
 
-$('wa-enviar').onclick = () => wa(`Hola ${enlace.nombre}, este es tu enlace de pago de La Familiar (pedido ${enlace.ref}). Solo pones los datos de tu tarjeta:\n${enlace.url}`, enlace.telefono);
+$('wa-enviar').onclick = () => wa(`Hola ${enlace.nombre}, este es tu enlace de pago de La Familiar (pedido ${enlace.ref}). Solo pones los datos de tu tarjeta:\n${enlace.url}\n\nAl pagar aceptas los términos de TropiPay.`, enlace.telefono);
 
 sb.auth.getUser().then(({ data: { user } }) => { if (user) cargar(); });
 </script>
