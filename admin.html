@@ -21,7 +21,9 @@
   #login button { width:100%; padding:12px; font-size:1rem; margin-top:8px; }
   small { color:#78716c; }
   .caja { background:#fff; border-radius:12px; padding:14px; margin-bottom:16px; max-width:560px; }
-  .caja textarea, .caja select { width:100%; padding:10px; margin-top:8px; border:1px solid #d6d3d1; border-radius:8px; font-size:1rem; }
+  summary { font-size:1.2rem; font-weight:700; cursor:pointer; }
+  .fila-combo { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; }
+  .caja input, .caja textarea, .caja select { width:100%; padding:10px; margin-top:8px; border:1px solid #d6d3d1; border-radius:8px; font-size:1rem; }
   .caja button { padding:11px 14px; font-size:.95rem; margin-top:8px; }
   .caja button.sec { background:#f5f5f4; color:#292524; }
   #wa-resumen { white-space:pre-wrap; font-size:.9rem; margin-top:8px; overflow-wrap:anywhere; }
@@ -49,6 +51,16 @@
     <button id="wa-crear" style="display:none">Crear enlace de pago</button>
     <button id="wa-enviar" style="display:none">Enviar enlace por WhatsApp</button>
   </div>
+  <details class="caja">
+    <summary>Combos y precios</summary>
+    <div id="co-lista"></div>
+    <input id="co-nombre" placeholder="Nombre, ej. Combo Grande">
+    <input id="co-desc" placeholder="Qué incluye (lo que se entrega)">
+    <input id="co-precio" type="number" min="1" step="1" inputmode="numeric" placeholder="Precio del combo en $">
+    <input id="co-envio" type="number" min="0" step="1" inputmode="numeric" placeholder="Envío en $ (0 si no cobras)">
+    <button id="co-crear">Añadir combo</button>
+    <div id="co-msg" aria-live="polite"></div>
+  </details>
   <h1>Pedidos <small id="total"></small></h1>
   <div style="overflow-x:auto">
   <table>
@@ -78,10 +90,11 @@ async function cargar() {
   const [o, pr, co] = await Promise.all([
     sb.from('orders').select('*').order('created_at', { ascending: false }),
     sb.from('profiles').select('*'),
-    sb.from('combos').select('*').eq('activo', true).order('orden'),
+    sb.from('combos').select('*').order('orden').order('id'),
   ]);
   if (o.error || pr.error || co.error) { $('err').textContent = 'No se pudieron cargar los pedidos.'; return; }
-  combos = co.data;
+  combos = co.data.filter(c => c.activo);
+  pintarCombos(co.data);
   const elegido = $('wa-combo').value;
   $('wa-combo').innerHTML = '<option value="">Elige el combo…</option>' + combos.map(c =>
     `<option value="${c.id}">${esc(c.nombre)} — $${Number(c.precio) + Number(c.envio)}</option>`).join('');
@@ -113,6 +126,38 @@ async function entregar(id) {
   await sb.from('orders').update({ status: 'entregado' }).eq('id', id);
   cargar();
 }
+// ---------- Combos ----------
+// Un combo no se borra (los pedidos lo citan): se oculta
+function pintarCombos(todos) {
+  $('co-lista').innerHTML = todos.map(c => `
+    <div class="fila-combo">
+      <span>${esc(c.nombre)} — <strong>$${Number(c.precio) + Number(c.envio)}</strong>${c.activo ? '' : ' <small>(oculto)</small>'}</span>
+      <button class="sec" onclick="mostrarCombo(${c.id}, ${!c.activo})">${c.activo ? 'Ocultar' : 'Mostrar'}</button>
+    </div>`).join('');
+}
+
+async function mostrarCombo(id, activo) {
+  const { error } = await sb.from('combos').update({ activo }).eq('id', id);
+  if (error) { $('co-msg').textContent = 'No se pudo cambiar el combo.'; return; }
+  cargar();
+}
+
+$('co-crear').onclick = async () => {
+  const nombre = $('co-nombre').value.trim(), descripcion = $('co-desc').value.trim();
+  const precio = Number($('co-precio').value), envio = Number($('co-envio').value || 0);
+  if (!nombre || !descripcion || !(precio > 0) || envio < 0) {
+    $('co-msg').textContent = 'Pon el nombre, qué incluye y un precio mayor que 0.';
+    return;
+  }
+  $('co-crear').disabled = true;
+  const { error } = await sb.from('combos').insert({ nombre, descripcion, precio, envio, orden: Math.round(precio) });
+  $('co-crear').disabled = false;
+  if (error) { $('co-msg').textContent = 'No se pudo guardar el combo.'; return; }
+  for (const id of ['co-nombre', 'co-desc', 'co-precio', 'co-envio']) $(id).value = '';
+  $('co-msg').textContent = `✅ ${nombre} añadido: $${precio + envio}. Ya sale en la tienda.`;
+  cargar();
+};
+
 // ---------- Pedido por WhatsApp ----------
 let combos = [], anteriores = [], leido = null, enlace = null;
 const wa = (texto, telefono = '') => window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(texto)}`, '_blank');
