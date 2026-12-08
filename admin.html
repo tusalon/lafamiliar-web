@@ -42,6 +42,8 @@
 <script>
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
+// Lo que escribe el cliente nunca se interpreta como HTML
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 $('btn-entrar').onclick = async () => {
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
@@ -50,16 +52,23 @@ $('btn-entrar').onclick = async () => {
 };
 
 async function cargar() {
-  const { data: pedidos, error } = await sb.from('orders').select('*, profiles:user_id(nombre, telefono, beneficiario_nombre, beneficiario_telefono, beneficiario_direccion)').order('created_at', { ascending: false });
-  if (error) { $('err').textContent = 'Tu cuenta no es administradora.'; return; }
+  const { data: admin } = await sb.rpc('is_admin');
+  if (!admin) { $('err').textContent = 'Tu cuenta no es administradora.'; return; }
+  const [o, pr] = await Promise.all([
+    sb.from('orders').select('*').order('created_at', { ascending: false }),
+    sb.from('profiles').select('*'),
+  ]);
+  if (o.error || pr.error) { $('err').textContent = 'No se pudieron cargar los pedidos.'; return; }
+  const perfiles = new Map(pr.data.map(x => [x.id, x]));
+  const pedidos = o.data.map(p => ({ ...p, profiles: perfiles.get(p.user_id) }));
   $('login').style.display = 'none';
   $('panel').style.display = 'block';
   $('total').textContent = `(${pedidos.length})`;
   $('filas').innerHTML = pedidos.map(p => `
     <tr>
       <td>${p.reference || '—'}<br><small>${new Date(p.created_at).toLocaleString('es')}</small></td>
-      <td>${p.profiles?.nombre || ''}<br><small>${p.profiles?.telefono || ''}</small></td>
-      <td>${p.profiles?.beneficiario_nombre || ''}<br><small>${p.profiles?.beneficiario_telefono || ''} · ${p.profiles?.beneficiario_direccion || ''}</small></td>
+      <td>${esc(p.profiles?.nombre)}<br><small>${esc(p.profiles?.telefono)}</small></td>
+      <td>${esc(p.profiles?.beneficiario_nombre)}<br><small>${esc(p.profiles?.beneficiario_telefono)} · ${esc(p.profiles?.beneficiario_direccion)}</small></td>
       <td>${p.combo_nombre}</td>
       <td><strong>${Number(p.amount).toFixed(2)}</strong></td>
       <td><span class="tag ${p.status}">${p.status}</span>${p.paid_at ? `<br><small>${new Date(p.paid_at).toLocaleString('es')}</small>` : ''}</td>
