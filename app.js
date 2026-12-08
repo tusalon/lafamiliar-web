@@ -1,0 +1,138 @@
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const $ = (id) => document.getElementById(id);
+let modoRegistro = false;
+let comboSel = null;
+let combos = [];
+
+// ---------- Auth ----------
+$('btn-cambiar').onclick = () => {
+  modoRegistro = !modoRegistro;
+  $('auth-titulo').textContent = modoRegistro ? 'Crear cuenta' : 'Entrar';
+  $('btn-auth').textContent = modoRegistro ? 'Registrarme' : 'Entrar';
+  $('btn-cambiar').textContent = modoRegistro ? 'Ya tengo cuenta — entrar' : 'No tengo cuenta — registrarme';
+  $('campos-registro').classList.toggle('oculto', !modoRegistro);
+};
+
+$('btn-auth').onclick = async () => {
+  const email = $('email').value.trim(), password = $('password').value;
+  const msg = $('auth-msg'); msg.className = 'msg';
+  if (!email || !password) return mostrar(msg, 'err', 'Pon tu correo y contraseña.');
+  $('btn-auth').disabled = true;
+  try {
+    if (modoRegistro) {
+      const nombre = $('reg-nombre').value.trim();
+      if (!nombre) return mostrar(msg, 'err', 'Pon tu nombre.');
+      const { data, error } = await sb.auth.signUp({ email, password });
+      if (error) throw error;
+      // El perfil se crea al entrar (en entrar()), cuando ya hay sesión
+      localStorage.setItem('lf_nombre', nombre);
+      localStorage.setItem('lf_telefono', $('reg-telefono').value.trim());
+      if (!data.session) {
+        return mostrar(msg, 'ok', 'Cuenta creada. Revisa tu correo, confirma, y vuelve a entrar aquí.');
+      }
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    }
+    await entrar();
+  } catch (e) {
+    mostrar(msg, 'err', traducir(e.message));
+  } finally { $('btn-auth').disabled = false; }
+};
+
+$('btn-salir').onclick = async (ev) => { ev.preventDefault(); await sb.auth.signOut(); location.reload(); };
+
+function mostrar(el, tipo, texto) { el.className = 'msg ' + tipo; el.textContent = texto; }
+function traducir(m) {
+  if (/invalid login/i.test(m)) return 'Correo o contraseña incorrectos.';
+  if (/already registered/i.test(m)) return 'Ese correo ya tiene cuenta. Entra con tu contraseña.';
+  if (/at least 6/i.test(m)) return 'La contraseña necesita al menos 6 caracteres.';
+  return m;
+}
+
+// ---------- App ----------
+async function entrar() {
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) return;
+  $('vista-auth').classList.add('oculto');
+  $('vista-app').classList.remove('oculto');
+
+  let { data: perfil } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  if (!perfil) {
+    // Primera entrada: crea el perfil con lo guardado en el registro
+    const nuevo = {
+      id: user.id,
+      nombre: localStorage.getItem('lf_nombre') || user.email.split('@')[0],
+      telefono: localStorage.getItem('lf_telefono') || '',
+    };
+    await sb.from('profiles').insert(nuevo);
+    perfil = nuevo;
+  }
+  $('saludo').textContent = perfil?.nombre || user.email;
+  // Datos del beneficiario rellenos desde el perfil
+  if (perfil) {
+    $('ben-nombre').value = perfil.beneficiario_nombre || '';
+    $('ben-telefono').value = perfil.beneficiario_telefono || '';
+    $('ben-direccion').value = perfil.beneficiario_direccion || '';
+  }
+  await cargarCombos();
+  await cargarPedidos();
+}
+
+async function cargarCombos() {
+  const { data } = await sb.from('combos').select('*').eq('activo', true).order('orden');
+  combos = data || [];
+  $('lista-combos').innerHTML = combos.map(c => `
+    <div class="combo" data-id="${c.id}">
+      <div><strong>${c.nombre}</strong><div class="desc">${c.descripcion || ''}${c.envio > 0 ? ` · envío $${c.envio}` : ''}</div></div>
+      <div class="precio">$${(Number(c.precio) + Number(c.envio)).toFixed(0)}</div>
+    </div>`).join('');
+  document.querySelectorAll('.combo').forEach(el => el.onclick = () => {
+    document.querySelectorAll('.combo').forEach(x => x.classList.remove('sel'));
+    el.classList.add('sel');
+    comboSel = combos.find(c => c.id == el.dataset.id);
+    $('btn-pagar').disabled = false;
+    $('btn-pagar').textContent = `Pagar $${(Number(comboSel.precio) + Number(comboSel.envio)).toFixed(2)} con tarjeta`;
+  });
+}
+
+$('btn-pagar').onclick = async () => {
+  const msg = $('pago-msg'); msg.className = 'msg';
+  if (!comboSel) return;
+  const beneficiario = {
+    beneficiario_nombre: $('ben-nombre').value.trim(),
+    beneficiario_telefono: $('ben-telefono').value.trim(),
+    beneficiario_direccion: $('ben-direccion').value.trim(),
+  };
+  if (!beneficiario.beneficiario_nombre || !beneficiario.beneficiario_direccion)
+    return mostrar(msg, 'err', 'Pon el nombre y la dirección de entrega en Cuba.');
+  $('btn-pagar').disabled = true;
+  mostrar(msg, 'ok', 'Creando tu cobro seguro…');
+  try {
+    // Guarda el beneficiario en el perfil para la próxima vez
+    const { data: { user } } = await sb.auth.getUser();
+    await sb.from('profiles').update(beneficiario).eq('id', user.id);
+
+    const { data, error } = await sb.functions.invoke('crear-cobro', {
+      body: { combo_id: comboSel.id, ...beneficiario },
+    });
+    if (error || !data?.url) throw new Error(data?.error || error?.message || 'No se pudo crear el cobro.');
+    location.href = data.url; // página de pago de TropiPay, ya rellena
+  } catch (e) {
+    mostrar(msg, 'err', e.message);
+    $('btn-pagar').disabled = false;
+  }
+};
+
+async function cargarPedidos() {
+  const { data } = await sb.from('orders').select('*').order('created_at', { ascending: false }).limit(20);
+  if (!data?.length) return;
+  $('lista-pedidos').innerHTML = data.map(p => `
+    <div class="pedido">
+      <span>${p.combo_nombre}<br><small style="color:#a8a29e">${new Date(p.created_at).toLocaleDateString('es')} · ${p.reference || ''}</small></span>
+      <span><strong>$${Number(p.amount).toFixed(2)}</strong> <span class="tag ${p.status}">${p.status}</span></span>
+    </div>`).join('');
+}
+
+entrar();
