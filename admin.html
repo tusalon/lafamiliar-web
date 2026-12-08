@@ -68,7 +68,7 @@ async function cargar() {
     <tr>
       <td>${p.reference || '—'}<br><small>${new Date(p.created_at).toLocaleString('es')}</small></td>
       <td>${esc(p.profiles?.nombre)}<br><small>${esc(p.profiles?.telefono)}</small></td>
-      <td>${esc(p.profiles?.beneficiario_nombre)}<br><small>${esc(p.profiles?.beneficiario_telefono)} · ${esc(p.profiles?.beneficiario_direccion)}</small></td>
+      <td>${esc(p.beneficiario_nombre)}<br><small>${esc(p.beneficiario_telefono)} · ${esc(p.beneficiario_direccion)}</small></td>
       <td>${p.combo_nombre}</td>
       <td><strong>${Number(p.amount).toFixed(2)}</strong></td>
       <td><span class="tag ${p.status}">${p.status}</span>${p.paid_at ? `<br><small>${new Date(p.paid_at).toLocaleString('es')}</small>` : ''}</td>
