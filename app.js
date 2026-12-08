@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 let modoRegistro = false;
 let comboSel = null;
 let combos = [];
+const FACTURACION = ['name', 'lastName', 'phone', 'countryIso', 'address', 'city', 'postCode', 'dateOfBirth'];
 
 // ---------- Auth ----------
 $('btn-cambiar').onclick = () => {
@@ -75,6 +76,8 @@ async function entrar() {
     $('ben-nombre').value = perfil.beneficiario_nombre || '';
     $('ben-telefono').value = perfil.beneficiario_telefono || '';
     $('ben-direccion').value = perfil.beneficiario_direccion || '';
+    for (const k of FACTURACION) if (perfil.facturacion?.[k]) $('fac-' + k).value = perfil.facturacion[k];
+    $('fac-acepto').checked = !!perfil.facturacion;
   }
   await cargarCombos();
   await cargarPedidos();
@@ -107,15 +110,20 @@ $('btn-pagar').onclick = async () => {
   };
   if (!beneficiario.beneficiario_nombre || !beneficiario.beneficiario_direccion)
     return mostrar(msg, 'err', 'Pon el nombre y la dirección de entrega en Cuba.');
+  const facturacion = Object.fromEntries(FACTURACION.map(k => [k, $('fac-' + k).value.trim()]));
+  if (Object.values(facturacion).some(v => !v))
+    return mostrar(msg, 'err', 'Completa los datos del dueño de la tarjeta.');
+  if (!$('fac-acepto').checked)
+    return mostrar(msg, 'err', 'Marca la casilla de aceptación para continuar.');
   $('btn-pagar').disabled = true;
   mostrar(msg, 'ok', 'Creando tu cobro seguro…');
   try {
-    // Guarda el beneficiario en el perfil para la próxima vez
+    // Guarda los datos en el perfil para la próxima vez
     const { data: { user } } = await sb.auth.getUser();
-    await sb.from('profiles').update(beneficiario).eq('id', user.id);
+    await sb.from('profiles').update({ ...beneficiario, facturacion }).eq('id', user.id);
 
     const { data, error } = await sb.functions.invoke('crear-cobro', {
-      body: { combo_id: comboSel.id, ...beneficiario },
+      body: { combo_id: comboSel.id, ...beneficiario, facturacion },
     });
     if (error || !data?.url) throw new Error(data?.error || error?.message || 'No se pudo crear el cobro.');
     location.href = data.url; // página de pago de TropiPay, ya rellena
