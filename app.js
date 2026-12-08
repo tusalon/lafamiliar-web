@@ -143,4 +143,16 @@ async function cargarPedidos() {
     </div>`).join('');
 }
 
+// Vuelta desde TropiPay: quien pagó con un enlace de WhatsApp no tiene cuenta
+const vuelta = new URLSearchParams(location.search);
+if (vuelta.get('pago')) {
+  const aviso = document.createElement('div');
+  aviso.className = 'card';
+  aviso.textContent = vuelta.get('pago') === 'ok'
+    ? `¡Gracias! Recibimos tu pago del pedido ${vuelta.get('ref') || ''}. Lo confirmamos y te escribimos por WhatsApp.`
+    : `El pago del pedido ${vuelta.get('ref') || ''} no se completó. Escríbenos por WhatsApp y te ayudamos.`;
+  $('vista-auth').before(aviso);
+  $('vista-auth').classList.add('oculto');
+}
+
 entrar();
