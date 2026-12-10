@@ -79,7 +79,7 @@ async function entrar() {
     for (const k of FACTURACION) if (perfil.facturacion?.[k]) $('fac-' + k).value = perfil.facturacion[k];
     $('fac-acepto').checked = !!perfil.facturacion;
   }
-  const { data: esAdmin } = await sb.rpc('is_admin');
+  const { data: esAdmin } = await sb.rpc('puede_vender');
   $('ir-panel').classList.toggle('oculto', !esAdmin);
   await cargarCombos();
   await cargarPedidos();

@@ -51,7 +51,7 @@
     <button id="wa-crear" style="display:none">Crear enlace de pago</button>
     <button id="wa-enviar" style="display:none">Enviar enlace por WhatsApp</button>
   </div>
-  <details class="caja">
+  <details class="caja" id="co-caja">
     <summary>Combos y precios</summary>
     <div id="co-lista"></div>
     <input id="co-nombre" placeholder="Nombre, ej. Combo Grande">
@@ -85,8 +85,10 @@ $('btn-entrar').onclick = async () => {
 };
 
 async function cargar() {
-  const { data: admin } = await sb.rpc('is_admin');
-  if (!admin) { $('err').textContent = 'Tu cuenta no es administradora.'; return; }
+  // Admin ve todo; vendedor solo lo suyo (la base de datos solo le devuelve sus pedidos)
+  const [{ data: admin }, { data: vende }] = await Promise.all([sb.rpc('is_admin'), sb.rpc('puede_vender')]);
+  if (!vende) { $('err').textContent = 'Tu cuenta no es de administrador ni de vendedor.'; return; }
+  $('co-caja').style.display = admin ? '' : 'none';
   const [o, pr, co] = await Promise.all([
     sb.from('orders').select('*').order('created_at', { ascending: false }),
     sb.from('profiles').select('*'),
@@ -118,7 +120,7 @@ async function cargar() {
       <td>${p.combo_nombre}</td>
       <td><strong>${Number(p.amount).toFixed(2)} ${p.currency}</strong></td>
       <td><span class="tag ${p.status}">${p.status}</span>${p.paid_at ? `<br><small>${new Date(p.paid_at).toLocaleString('es')}</small>` : ''}</td>
-      <td>${p.status === 'pagado' ? `<button onclick="entregar(${p.id})">Entregado</button>` : ''}</td>
+      <td>${admin && p.status === 'pagado' ? `<button onclick="entregar(${p.id})">Entregado</button>` : ''}</td>
     </tr>`).join('');
 }
 
