@@ -34,6 +34,7 @@ function cuestionario() {
     'Nombre de quien recibe',
     'Teléfono en Cuba',
     'Dirección en Cuba',
+    'Municipio',
     '',
     'No mandes datos de tu tarjeta. Al enviarme esto aceptas que lo usemos para tu pago con TropiPay y sus términos.',
   ].join('\n');
@@ -112,6 +113,15 @@ function leerBeneficiario(lineas) {
   return { beneficiario_nombre: d.nombre ?? '', beneficiario_telefono: d.telefono ?? '', beneficiario_direccion: d.direccion };
 }
 
+// Municipio nombrado en la dirección; gana el nombre más largo ("La Habana del Este" antes que "Habana")
+function municipioEn(texto, lista) {
+  const t = ' ' + llano(texto).replace(/[^a-z0-9]+/g, ' ') + ' ';
+  const corto = (n) => llano(n).replace(/^la /, '').replace(/ de la revolucion$/, '').replace(/[^a-z0-9]+/g, ' ');
+  return lista
+    .filter(m => t.includes(' ' + llano(m.nombre).replace(/[^a-z0-9]+/g, ' ') + ' ') || t.includes(' ' + corto(m.nombre) + ' '))
+    .sort((a, b) => b.nombre.length - a.nombre.length)[0] || null;
+}
+
 function leerRespuesta(texto) {
   const lineas = String(texto).split('\n')
     .map(l => l.replace(/^\[[^\]]*\][^:]*:\s*/, '').trim()) // "[10:32, 8/12] Ana: " al copiar varios mensajes
@@ -129,4 +139,4 @@ function leerRespuesta(texto) {
   return { datos, faltan };
 }
 
-if (typeof module !== 'undefined') module.exports = { cuestionario, leerRespuesta };
+if (typeof module !== 'undefined') module.exports = { cuestionario, leerRespuesta, municipioEn };

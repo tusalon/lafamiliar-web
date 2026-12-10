@@ -43,9 +43,11 @@
     <small>1. Manda el cuestionario. 2. Pega la respuesta. 3. Envía el enlace: el cliente solo pone la tarjeta.</small><br>
     <button id="wa-pedir">Enviar cuestionario</button>
     <button id="wa-copiar" class="sec">Copiar cuestionario</button>
-    <select id="wa-anterior"><option value="">Repetir un cliente anterior…</option></select>
+    <input id="wa-anterior" type="search" list="wa-anteriores" placeholder="🔍 Buscar cliente anterior para repetir…" autocomplete="off">
+    <datalist id="wa-anteriores"></datalist>
     <textarea id="wa-texto" rows="8" placeholder="Pega aquí la respuesta del cliente"></textarea>
     <select id="wa-combo"></select>
+    <select id="wa-muni"></select>
     <button id="wa-revisar">Revisar datos</button>
     <div id="wa-resumen" aria-live="polite"></div>
     <button id="wa-crear" style="display:none">Crear enlace de pago</button>
@@ -56,10 +58,15 @@
     <div id="co-lista"></div>
     <input id="co-nombre" placeholder="Nombre, ej. Combo Grande">
     <input id="co-desc" placeholder="Qué incluye (lo que se entrega)">
-    <input id="co-precio" type="number" min="1" step="1" inputmode="numeric" placeholder="Precio del combo en $">
-    <input id="co-envio" type="number" min="0" step="1" inputmode="numeric" placeholder="Envío en $ (0 si no cobras)">
+    <input id="co-precio" inputmode="decimal" placeholder="Precio del combo en $, ej. 59,99">
     <button id="co-crear">Añadir combo</button>
     <div id="co-msg" aria-live="polite"></div>
+  </details>
+  <details class="caja" id="mu-caja">
+    <summary>Domicilio por municipio</summary>
+    <small>Precio de entrega en $ (se suma al combo). Vacío = no entregas ahí.</small>
+    <div id="mu-lista"></div>
+    <div id="mu-msg" aria-live="polite"></div>
   </details>
   <h1>Pedidos <small id="total"></small></h1>
   <div style="overflow-x:auto">
@@ -77,6 +84,10 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
 // Lo que escribe el cliente nunca se interpreta como HTML
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+// Precios con coma o punto: "59,99" y "59.99" valen lo mismo
+const num = (s) => Number(String(s ?? '').trim().replace(',', '.'));
+const dinero = (n) => '$' + Number(n).toFixed(2).replace(/\.00$/, '').replace('.', ',');
+let municipios = [];
 
 $('btn-entrar').onclick = async () => {
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
@@ -88,23 +99,30 @@ async function cargar() {
   // Admin ve todo; vendedor solo lo suyo (la base de datos solo le devuelve sus pedidos)
   const [{ data: admin }, { data: vende }] = await Promise.all([sb.rpc('is_admin'), sb.rpc('puede_vender')]);
   if (!vende) { $('err').textContent = 'Tu cuenta no es de administrador ni de vendedor.'; return; }
-  $('co-caja').style.display = admin ? '' : 'none';
-  const [o, pr, co] = await Promise.all([
+  $('co-caja').style.display = $('mu-caja').style.display = admin ? '' : 'none';
+  const [o, pr, co, mu] = await Promise.all([
     sb.from('orders').select('*').order('created_at', { ascending: false }),
     sb.from('profiles').select('*'),
     sb.from('combos').select('*').order('orden').order('id'),
+    sb.from('municipios').select('*').order('id'),
   ]);
-  if (o.error || pr.error || co.error) { $('err').textContent = 'No se pudieron cargar los pedidos.'; return; }
+  if (o.error || pr.error || co.error || mu.error) { $('err').textContent = 'No se pudieron cargar los pedidos.'; return; }
   combos = co.data.filter(c => c.activo);
   pintarCombos(co.data);
   const elegido = $('wa-combo').value;
   $('wa-combo').innerHTML = '<option value="">Elige el combo…</option>' + combos.map(c =>
-    `<option value="${c.id}">${esc(c.nombre)} — $${Number(c.precio) + Number(c.envio)}</option>`).join('');
+    `<option value="${c.id}">${esc(c.nombre)} — ${dinero(Number(c.precio) + Number(c.envio))}</option>`).join('');
   $('wa-combo').value = elegido;
+  municipios = mu.data;
+  pintarMunicipios();
+  const muniElegido = $('wa-muni').value;
+  $('wa-muni').innerHTML = '<option value="">Municipio de entrega…</option>' + ['La Habana', 'Mayabeque'].map(prov =>
+    `<optgroup label="${prov}">` + municipios.filter(m => m.provincia === prov && m.precio != null).map(m =>
+      `<option value="${m.id}">${esc(m.nombre)} — domicilio ${dinero(m.precio)}</option>`).join('') + '</optgroup>').join('');
+  $('wa-muni').value = muniElegido;
   // Clientes que ya pidieron por WhatsApp: el pedido más reciente de cada correo
   anteriores = [...new Map(o.data.filter(p => p.facturacion?.email).reverse().map(p => [p.facturacion.email, p])).values()];
-  $('wa-anterior').innerHTML = '<option value="">Repetir un cliente anterior…</option>' + anteriores.map((p, i) =>
-    `<option value="${i}">${esc(p.facturacion.name)} ${esc(p.facturacion.lastName)} → ${esc(p.beneficiario_nombre)}</option>`).join('');
+  $('wa-anteriores').innerHTML = anteriores.map(p => `<option value="${esc(etiqueta(p))}">`).join('');
   const perfiles = new Map(pr.data.map(x => [x.id, x]));
   const pedidos = o.data.map(p => ({ ...p, profiles: perfiles.get(p.user_id) }));
   $('login').style.display = 'none';
@@ -116,8 +134,8 @@ async function cargar() {
       <td>${p.facturacion
         ? `${esc(p.facturacion.name)} ${esc(p.facturacion.lastName)}<br><small>${esc(p.facturacion.phone)} · WhatsApp</small>`
         : `${esc(p.profiles?.nombre)}<br><small>${esc(p.profiles?.telefono)}</small>`}</td>
-      <td>${esc(p.beneficiario_nombre)}<br><small>${esc(p.beneficiario_telefono)} · ${esc(p.beneficiario_direccion)}</small></td>
-      <td>${p.combo_nombre}</td>
+      <td>${esc(p.beneficiario_nombre)}<br><small>${esc(p.beneficiario_telefono)} · ${esc(p.beneficiario_direccion)}${p.municipio ? ` · <strong>${esc(p.municipio)}</strong>` : ''}</small></td>
+      <td>${esc(p.combo_nombre)}${p.domicilio != null ? `<br><small>+ domicilio ${dinero(p.domicilio)}</small>` : ''}</td>
       <td><strong>${Number(p.amount).toFixed(2)} ${p.currency}</strong></td>
       <td><span class="tag ${p.status}">${p.status}</span>${p.paid_at ? `<br><small>${new Date(p.paid_at).toLocaleString('es')}</small>` : ''}</td>
       <td>${admin && p.status === 'pagado' ? `<button onclick="entregar(${p.id})">Entregado</button>` : ''}</td>
@@ -133,7 +151,7 @@ async function entregar(id) {
 function pintarCombos(todos) {
   $('co-lista').innerHTML = todos.map(c => `
     <div class="fila-combo">
-      <span>${esc(c.nombre)} — <strong>$${Number(c.precio) + Number(c.envio)}</strong>${c.activo ? '' : ' <small>(oculto)</small>'}</span>
+      <span>${esc(c.nombre)} — <strong>${dinero(Number(c.precio) + Number(c.envio))}</strong>${c.activo ? '' : ' <small>(oculto)</small>'}</span>
       <button class="sec" onclick="mostrarCombo(${c.id}, ${!c.activo})">${c.activo ? 'Ocultar' : 'Mostrar'}</button>
     </div>`).join('');
 }
@@ -146,19 +164,36 @@ async function mostrarCombo(id, activo) {
 
 $('co-crear').onclick = async () => {
   const nombre = $('co-nombre').value.trim(), descripcion = $('co-desc').value.trim();
-  const precio = Number($('co-precio').value), envio = Number($('co-envio').value || 0);
-  if (!nombre || !descripcion || !(precio > 0) || envio < 0) {
-    $('co-msg').textContent = 'Pon el nombre, qué incluye y un precio mayor que 0.';
+  const precio = Math.round(num($('co-precio').value) * 100) / 100;
+  if (!nombre || !descripcion || !(precio > 0)) {
+    $('co-msg').textContent = 'Pon el nombre, qué incluye y un precio mayor que 0 (ej. 59,99).';
     return;
   }
   $('co-crear').disabled = true;
-  const { error } = await sb.from('combos').insert({ nombre, descripcion, precio, envio, orden: Math.round(precio) });
+  const { error } = await sb.from('combos').insert({ nombre, descripcion, precio, envio: 0, orden: Math.round(precio) });
   $('co-crear').disabled = false;
   if (error) { $('co-msg').textContent = 'No se pudo guardar el combo.'; return; }
-  for (const id of ['co-nombre', 'co-desc', 'co-precio', 'co-envio']) $(id).value = '';
-  $('co-msg').textContent = `✅ ${nombre} añadido: $${precio + envio}. Ya sale en la tienda.`;
+  for (const id of ['co-nombre', 'co-desc', 'co-precio']) $(id).value = '';
+  $('co-msg').textContent = `✅ ${nombre} añadido: ${dinero(precio)} + domicilio. Ya sale en la tienda.`;
   cargar();
 };
+
+// ---------- Domicilio ----------
+function pintarMunicipios() {
+  $('mu-lista').innerHTML = ['La Habana', 'Mayabeque'].map(prov => `<h3 style="margin-top:10px">${prov}</h3>` +
+    municipios.filter(m => m.provincia === prov).map(m => `
+    <div class="fila-combo"><span>${esc(m.nombre)}</span>
+      <input style="max-width:110px;margin:0" inputmode="decimal" placeholder="—" value="${m.precio == null ? '' : String(Number(m.precio)).replace('.', ',')}"
+        onchange="guardarMunicipio(${m.id}, this.value)"></div>`).join('')).join('');
+}
+
+async function guardarMunicipio(id, valor) {
+  const precio = valor.trim() === '' ? null : Math.round(num(valor) * 100) / 100;
+  if (precio !== null && !(precio >= 0)) { $('mu-msg').textContent = 'Precio no válido (ej. 5 o 7,50).'; return; }
+  const { error } = await sb.from('municipios').update({ precio }).eq('id', id);
+  $('mu-msg').textContent = error ? 'No se pudo guardar.' : '✅ Guardado.';
+  if (!error) cargar();
+}
 
 // ---------- Pedido por WhatsApp ----------
 let combos = [], anteriores = [], leido = null, enlace = null;
@@ -167,16 +202,20 @@ const reiniciar = () => { leido = enlace = null; $('wa-resumen').textContent = '
 
 $('wa-pedir').onclick = () => wa(cuestionario());
 $('wa-copiar').onclick = async () => { await navigator.clipboard.writeText(cuestionario()); $('wa-copiar').textContent = '¡Copiado!'; };
-$('wa-texto').oninput = $('wa-combo').onchange = reiniciar;
-$('wa-anterior').onchange = () => {
-  const p = anteriores[$('wa-anterior').value];
+$('wa-texto').oninput = $('wa-combo').onchange = $('wa-muni').onchange = reiniciar;
+function etiqueta(p) { return `${p.facturacion.name} ${p.facturacion.lastName} → ${p.beneficiario_nombre}`; }
+$('wa-anterior').oninput = () => {
+  const p = anteriores.find(x => etiqueta(x) === $('wa-anterior').value);
   if (!p) return;
+  $('wa-anterior').value = '';
   const f = p.facturacion;
   $('wa-texto').value = [
     `Nombre: ${f.name}`, `Apellidos: ${f.lastName}`, f.email, f.phone, f.address, `Ciudad: ${f.city}`, f.postCode,
     `País: ${PAISES[f.countryIso]?.[0] ?? ''}`, f.dateOfBirth,
     'Recibe', p.beneficiario_nombre, p.beneficiario_telefono, p.beneficiario_direccion,
   ].filter(Boolean).join('\n');
+  const m = municipios.find(x => x.nombre === p.municipio && x.precio != null);
+  if (m) $('wa-muni').value = m.id;
   reiniciar();
 };
 
@@ -186,15 +225,21 @@ $('wa-revisar').onclick = () => {
   const d = r.datos;
   const combo = combos.find(c => c.id == $('wa-combo').value);
   if (!combo) r.faltan.unshift('Elegir el combo');
+  const conPrecio = municipios.filter(m => m.precio != null);
+  if (!$('wa-muni').value) { const m = municipioEn(d.beneficiario_direccion, conPrecio); if (m) $('wa-muni').value = m.id; }
+  const muni = conPrecio.find(m => m.id == $('wa-muni').value);
+  if (!muni) r.faltan.unshift('Elegir el municipio de entrega');
   if (r.faltan.length) {
     $('wa-resumen').textContent = 'Falta o no se entiende:\n• ' + r.faltan.join('\n• ') + '\n\nCorrígelo arriba y vuelve a revisar.';
     return;
   }
-  leido = { datos: d, combo };
+  leido = { datos: d, combo, muni };
   const nacio = new Date(d.dateOfBirth + 'T00:00').toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' });
   $('wa-resumen').textContent = [
     'Revisa que cada dato esté en su sitio:',
-    `${combo.nombre}: $${Number(combo.precio) + Number(combo.envio)}`,
+    `${combo.nombre}: ${dinero(Number(combo.precio) + Number(combo.envio))}`,
+    `Domicilio ${muni.nombre}: ${dinero(muni.precio)}`,
+    `Total: ${dinero(Number(combo.precio) + Number(combo.envio) + Number(muni.precio))}`,
     `Nombre: ${d.name}`, `Apellidos: ${d.lastName}`, `Correo: ${d.email}`, `Teléfono: ${d.phone}`,
     `Dirección: ${d.address}`, `Ciudad: ${d.city}`, `Código postal: ${d.postCode}`, `País: ${d.countryIso}`,
     `Nacimiento: ${nacio}`,
@@ -208,7 +253,7 @@ $('wa-crear').onclick = async () => {
   $('wa-crear').disabled = true;
   const { data, error } = await sb.functions.invoke('crear-cobro', { body: {
     // La aceptación va en el aviso del cuestionario y en el mensaje del enlace
-    para_cliente: true, acepta: true, combo_id: leido.combo.id, facturacion: Object.fromEntries(
+    para_cliente: true, acepta: true, combo_id: leido.combo.id, municipio_id: leido.muni.id, facturacion: Object.fromEntries(
       ['name', 'lastName', 'email', 'phone', 'countryIso', 'address', 'city', 'postCode', 'dateOfBirth'].map(k => [k, d[k]])),
     beneficiario_nombre: d.beneficiario_nombre, beneficiario_telefono: d.beneficiario_telefono, beneficiario_direccion: d.beneficiario_direccion,
   } });

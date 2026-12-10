@@ -5,6 +5,18 @@ let modoRegistro = false;
 let comboSel = null;
 let combos = [];
 const FACTURACION = ['name', 'lastName', 'phone', 'countryIso', 'address', 'city', 'postCode', 'dateOfBirth'];
+let municipios = [];
+const dinero = (n) => '$' + Number(n).toFixed(2).replace(/\.00$/, '').replace('.', ',');
+const precioCombo = (c) => Number(c.precio) + Number(c.envio);
+// Total del botón: combo + domicilio del municipio elegido
+function actualizarTotal() {
+  if (!comboSel) return;
+  const m = municipios.find(x => x.id == $('ben-municipio').value);
+  $('btn-pagar').textContent = m
+    ? `Pagar ${dinero(precioCombo(comboSel) + Number(m.precio))} con tarjeta`
+    : `${dinero(precioCombo(comboSel))} + domicilio: elige el municipio`;
+}
+$('ben-municipio').onchange = () => { localStorage.setItem('lf_municipio', $('ben-municipio').value); actualizarTotal(); };
 
 // ---------- Auth ----------
 $('btn-cambiar').onclick = () => {
@@ -81,8 +93,18 @@ async function entrar() {
   }
   const { data: esAdmin } = await sb.rpc('puede_vender');
   $('ir-panel').classList.toggle('oculto', !esAdmin);
+  await cargarMunicipios();
   await cargarCombos();
   await cargarPedidos();
+}
+
+async function cargarMunicipios() {
+  const { data } = await sb.from('municipios').select('*').not('precio', 'is', null).order('id');
+  municipios = data || [];
+  $('ben-municipio').innerHTML = '<option value="">Municipio de entrega…</option>' + ['La Habana', 'Mayabeque'].map(prov =>
+    `<optgroup label="${prov}">` + municipios.filter(m => m.provincia === prov).map(m =>
+      `<option value="${m.id}">${m.nombre} — domicilio ${dinero(m.precio)}</option>`).join('') + '</optgroup>').join('');
+  $('ben-municipio').value = localStorage.getItem('lf_municipio') || '';
 }
 
 async function cargarCombos() {
@@ -90,15 +112,15 @@ async function cargarCombos() {
   combos = data || [];
   $('lista-combos').innerHTML = combos.map(c => `
     <div class="combo" data-id="${c.id}">
-      <div><strong>${c.nombre}</strong><div class="desc">${c.descripcion || ''}${c.envio > 0 ? ` · envío $${c.envio}` : ''}</div></div>
-      <div class="precio">$${(Number(c.precio) + Number(c.envio)).toFixed(0)}</div>
+      <div><strong>${c.nombre}</strong><div class="desc">${c.descripcion || ''} · + domicilio</div></div>
+      <div class="precio">${dinero(precioCombo(c))}</div>
     </div>`).join('');
   document.querySelectorAll('.combo').forEach(el => el.onclick = () => {
     document.querySelectorAll('.combo').forEach(x => x.classList.remove('sel'));
     el.classList.add('sel');
     comboSel = combos.find(c => c.id == el.dataset.id);
     $('btn-pagar').disabled = false;
-    $('btn-pagar').textContent = `Pagar $${(Number(comboSel.precio) + Number(comboSel.envio)).toFixed(2)} con tarjeta`;
+    actualizarTotal();
   });
 }
 
@@ -112,6 +134,8 @@ $('btn-pagar').onclick = async () => {
   };
   if (!beneficiario.beneficiario_nombre || !beneficiario.beneficiario_direccion)
     return mostrar(msg, 'err', 'Pon el nombre y la dirección de entrega en Cuba.');
+  const municipio_id = $('ben-municipio').value;
+  if (!municipio_id) return mostrar(msg, 'err', 'Elige el municipio de entrega.');
   const facturacion = Object.fromEntries(FACTURACION.map(k => [k, $('fac-' + k).value.trim()]));
   if (Object.values(facturacion).some(v => !v))
     return mostrar(msg, 'err', 'Completa los datos del dueño de la tarjeta.');
@@ -125,7 +149,7 @@ $('btn-pagar').onclick = async () => {
     await sb.from('profiles').update({ ...beneficiario, facturacion }).eq('id', user.id);
 
     const { data, error } = await sb.functions.invoke('crear-cobro', {
-      body: { combo_id: comboSel.id, ...beneficiario, facturacion },
+      body: { combo_id: comboSel.id, municipio_id, ...beneficiario, facturacion },
     });
     if (error || !data?.url) throw new Error(data?.error || error?.message || 'No se pudo crear el cobro.');
     location.href = data.url; // página de pago de TropiPay, ya rellena
