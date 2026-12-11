@@ -3,95 +3,39 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>La Familiar — Combos a Cuba</title>
+<title>La Familiar — Volvemos pronto</title>
+<meta name="robots" content="noindex">
 <style>
-  :root { --marca:#d97706; --fondo:#fffbf5; --tinta:#292524; }
   * { box-sizing:border-box; margin:0; }
-  body { font-family:system-ui,-apple-system,sans-serif; background:var(--fondo); color:var(--tinta); }
-  .wrap { max-width:480px; margin:0 auto; padding:16px; }
-  header { text-align:center; padding:24px 0 8px; }
-  header h1 { font-size:1.6rem; } header p { color:#78716c; font-size:.95rem; }
-  .card { background:#fff; border:1px solid #e7e5e4; border-radius:14px; padding:18px; margin:14px 0; box-shadow:0 1px 3px rgb(0 0 0 / .05); }
-  label { display:block; font-size:.85rem; font-weight:600; margin:10px 0 4px; }
-  input, select { width:100%; padding:11px; border:1px solid #d6d3d1; border-radius:9px; font-size:1rem; }
-  button { width:100%; padding:13px; border:0; border-radius:10px; background:var(--marca); color:#fff; font-size:1rem; font-weight:700; cursor:pointer; margin-top:14px; }
-  button.sec { background:#f5f5f4; color:var(--tinta); }
-  button:disabled { opacity:.5; }
-  .combo { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:14px; border:2px solid #e7e5e4; border-radius:12px; margin:10px 0; cursor:pointer; }
-  .combo.sel { border-color:var(--marca); background:#fff7ed; }
-  .combo .precio { font-size:1.2rem; font-weight:800; white-space:nowrap; }
-  .combo .desc { font-size:.85rem; color:#78716c; }
-  .msg { padding:10px; border-radius:9px; margin-top:10px; font-size:.9rem; display:none; }
-  .msg.err { background:#fef2f2; color:#b91c1c; display:block; }
-  .msg.ok { background:#f0fdf4; color:#15803d; display:block; }
-  .pedido { padding:10px 0; border-bottom:1px solid #f5f5f4; font-size:.9rem; display:flex; justify-content:space-between; }
-  .tag { font-size:.75rem; padding:2px 8px; border-radius:99px; background:#fef3c7; color:#92400e; }
-  .tag.pagado { background:#dcfce7; color:#166534; }
-  .oculto { display:none; }
-  a.salir { color:#78716c; font-size:.85rem; text-decoration:none; float:right; }
+  body { font-family:system-ui,-apple-system,sans-serif; background:#fffbf5; color:#292524;
+    min-height:100vh; display:grid; place-items:center; padding:24px; text-align:center; }
+  .card { background:#fff; border:1px solid #e7e5e4; border-radius:16px; padding:32px 24px; max-width:420px; box-shadow:0 1px 3px rgb(0 0 0 / .05); }
+  h1 { font-size:1.6rem; margin-bottom:6px; }
+  h2 { font-size:1.25rem; margin:20px 0 8px; color:#d97706; }
+  p { color:#57534e; line-height:1.5; }
+  #pago { display:none; margin-top:20px; padding:12px; border-radius:10px; background:#f0fdf4; color:#15803d; }
+  #pago.error { background:#fef2f2; color:#b91c1c; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>🧡 La Familiar</h1>
-    <p>Combos de comida y aseo con entrega en Cuba</p>
-  </header>
-
-  <!-- Entrar / registrarse -->
-  <section id="vista-auth" class="card">
-    <h2 id="auth-titulo">Entrar</h2>
-    <label>Correo</label><input id="email" type="email" autocomplete="email">
-    <label>Contraseña</label><input id="password" type="password" autocomplete="current-password">
-    <div id="campos-registro" class="oculto">
-      <label>Tu nombre</label><input id="reg-nombre">
-      <label>Tu teléfono (WhatsApp)</label><input id="reg-telefono" type="tel">
-    </div>
-    <button id="btn-auth">Entrar</button>
-    <button id="btn-cambiar" class="sec">No tengo cuenta — registrarme</button>
-    <div id="auth-msg" class="msg"></div>
-  </section>
-
-  <!-- App -->
-  <section id="vista-app" class="oculto">
-    <div class="card">
-      <a href="#" id="btn-salir" class="salir">Salir</a>
-      <h2>Hola, <span id="saludo"></span></h2>
-      <a id="ir-panel" href="admin.html" class="oculto"><button type="button">📋 Mi panel: pedidos y WhatsApp</button></a>
-      <p style="color:#78716c;font-size:.9rem">Elige tu combo y paga con tarjeta. Nosotros entregamos en Cuba.</p>
-      <div id="lista-combos"></div>
-      <label>¿Para quién es? (beneficiario en Cuba)</label>
-      <input id="ben-nombre" placeholder="Nombre y apellidos">
-      <input id="ben-telefono" placeholder="Teléfono en Cuba" style="margin-top:8px" type="tel">
-      <input id="ben-direccion" placeholder="Dirección de entrega" style="margin-top:8px">
-      <select id="ben-municipio" style="margin-top:8px"><option value="">Municipio de entrega…</option></select>
-      <label>Datos del dueño de la tarjeta (se guardan para la próxima)</label>
-      <input id="fac-name" placeholder="Nombre" autocomplete="given-name">
-      <input id="fac-lastName" placeholder="Apellidos" autocomplete="family-name" style="margin-top:8px">
-      <input id="fac-phone" placeholder="Teléfono con código, ej. +1305…" type="tel" autocomplete="tel" style="margin-top:8px">
-      <select id="fac-countryIso" autocomplete="country" style="margin-top:8px">
-        <option value="US">Estados Unidos</option><option value="ES">España</option><option value="CA">Canadá</option>
-        <option value="MX">México</option><option value="IT">Italia</option><option value="DE">Alemania</option>
-        <option value="FR">Francia</option><option value="GB">Reino Unido</option><option value="UY">Uruguay</option>
-        <option value="CL">Chile</option><option value="BR">Brasil</option>
-      </select>
-      <input id="fac-address" placeholder="Dirección de la tarjeta" autocomplete="street-address" style="margin-top:8px">
-      <input id="fac-city" placeholder="Ciudad" autocomplete="address-level2" style="margin-top:8px">
-      <input id="fac-postCode" placeholder="Código postal" autocomplete="postal-code" style="margin-top:8px">
-      <label>Fecha de nacimiento</label>
-      <input id="fac-dateOfBirth" type="date" autocomplete="bday">
-      <label style="font-weight:400"><input id="fac-acepto" type="checkbox" style="width:auto"> Acepto los <a href="https://www.tropipay.com/terms" target="_blank" rel="noopener">términos de TropiPay</a> y que le envíen estos datos para el pago.</label>
-      <button id="btn-pagar" disabled>Pagar con tarjeta</button>
-      <div id="pago-msg" class="msg"></div>
-    </div>
-    <div class="card">
-      <h3>Mis pedidos</h3>
-      <div id="lista-pedidos"><p style="color:#78716c;font-size:.9rem">Aún no tienes pedidos.</p></div>
-    </div>
-  </section>
+<div class="card">
+  <h1>🧡 La Familiar</h1>
+  <p>Combos de comida y aseo con entrega en Cuba</p>
+  <h2>Estamos en mantenimiento</h2>
+  <p>Estamos mejorando la tienda. ¡Volveremos pronto!</p>
+  <p id="pago" role="status"></p>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="config.js"></script>
-<script src="app.js"></script>
+<script>
+  // Quien vuelve de pagar en TropiPay sigue viendo la confirmación de su pedido
+  const q = new URLSearchParams(location.search), ref = (q.get('ref') || '').replace(/[^\w-]/g, '');
+  if (q.get('pago')) {
+    const el = document.getElementById('pago');
+    el.textContent = q.get('pago') === 'ok'
+      ? `¡Gracias! Recibimos tu pago del pedido ${ref}. Te escribimos por WhatsApp.`
+      : `El pago del pedido ${ref} no se completó. Escríbenos por WhatsApp y te ayudamos.`;
+    if (q.get('pago') !== 'ok') el.className = 'error';
+    el.style.display = 'block';
+  }
+</script>
 </body>
 </html>
