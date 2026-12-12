@@ -71,8 +71,8 @@
   </details>
   <details class="caja" id="eu-caja">
     <summary>Cobro en euros</summary>
-    <small>Euros = dólares + margen, dividido entre la tasa EURUSD.</small>
-    <input id="eu-tasa" placeholder="Tasa (ej. 1,0785) o enlace CSV de tu hoja de Google">
+    <small>Euros = dólares + margen, dividido entre la tasa EURUSD. Deja la tasa vacía para usar sola la oficial del Banco Central Europeo.</small>
+    <input id="eu-tasa" placeholder="Tasa: vacío = automática">
     <input id="eu-margen" inputmode="decimal" placeholder="Margen en %, ej. 9">
     <button id="eu-guardar">Guardar</button>
     <div id="eu-msg" aria-live="polite"></div>
@@ -202,11 +202,11 @@ $('co-crear').onclick = async () => {
 $('eu-guardar').onclick = async () => {
   const tasa = $('eu-tasa').value.trim(), margen = $('eu-margen').value.trim();
   const n = num(tasa);
-  if (!(tasa.startsWith('https://docs.google.com/') || (n > 0.8 && n < 1.6)) || !(num(margen) >= 0) || margen === '') {
-    $('eu-msg').textContent = 'Pon la tasa (ej. 1,0785) o el enlace publicado de la hoja, y el margen (ej. 9).';
+  if (!(tasa === '' || tasa.startsWith('https://docs.google.com/') || (n > 0.8 && n < 1.6)) || !(num(margen) >= 0) || margen === '') {
+    $('eu-msg').textContent = 'Deja la tasa vacía o pon un número (ej. 1,0785), y el margen (ej. 9).';
     return;
   }
-  const r = await Promise.all([['tasa_eurusd', tasa], ['margen_eur', margen]].map(([clave, valor]) =>
+  const r = await Promise.all([['tasa_eurusd', tasa || null], ['margen_eur', margen]].map(([clave, valor]) =>
     sb.from('ajustes').update({ valor }).eq('clave', clave)));
   $('eu-msg').textContent = r.some(x => x.error) ? 'No se pudo guardar.' : '✅ Guardado.';
 };
