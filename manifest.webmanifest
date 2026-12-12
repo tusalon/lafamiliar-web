@@ -1,0 +1,30 @@
+{
+  "id": "./",
+  "name": "La Familiar",
+  "short_name": "La Familiar",
+  "description": "Combos de comida y aseo con entrega en Cuba",
+  "start_url": "./",
+  "scope": "./",
+  "lang": "es",
+  "display": "standalone",
+  "background_color": "#fffbf5",
+  "theme_color": "#d97706",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
