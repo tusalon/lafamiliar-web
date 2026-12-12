@@ -48,6 +48,7 @@
     <textarea id="wa-texto" rows="8" placeholder="Pega aquí la respuesta del cliente"></textarea>
     <select id="wa-combo"></select>
     <select id="wa-muni"></select>
+    <select id="wa-moneda"><option value="USD">Cobrar en dólares ($)</option><option value="EUR">Cobrar en euros (€)</option></select>
     <button id="wa-revisar">Revisar datos</button>
     <div id="wa-resumen" aria-live="polite"></div>
     <button id="wa-crear" style="display:none">Crear enlace de pago</button>
@@ -61,6 +62,14 @@
     <input id="co-precio" inputmode="decimal" placeholder="Precio del combo en $, ej. 59,99">
     <button id="co-crear">Añadir combo</button>
     <div id="co-msg" aria-live="polite"></div>
+  </details>
+  <details class="caja" id="eu-caja">
+    <summary>Cobro en euros</summary>
+    <small>Euros = dólares + margen, dividido entre la tasa EURUSD.</small>
+    <input id="eu-tasa" placeholder="Tasa (ej. 1,0785) o enlace CSV de tu hoja de Google">
+    <input id="eu-margen" inputmode="decimal" placeholder="Margen en %, ej. 9">
+    <button id="eu-guardar">Guardar</button>
+    <div id="eu-msg" aria-live="polite"></div>
   </details>
   <details class="caja" id="mu-caja">
     <summary>Domicilio por municipio</summary>
@@ -99,7 +108,12 @@ async function cargar() {
   // Admin ve todo; vendedor solo lo suyo (la base de datos solo le devuelve sus pedidos)
   const [{ data: admin }, { data: vende }] = await Promise.all([sb.rpc('is_admin'), sb.rpc('puede_vender')]);
   if (!vende) { $('err').textContent = 'Tu cuenta no es de administrador ni de vendedor.'; return; }
-  $('co-caja').style.display = $('mu-caja').style.display = admin ? '' : 'none';
+  $('co-caja').style.display = $('mu-caja').style.display = $('eu-caja').style.display = admin ? '' : 'none';
+  const { data: ajustes } = await sb.from('ajustes').select('*');
+  for (const a of ajustes || []) {
+    const campo = a.clave === 'tasa_eurusd' ? $('eu-tasa') : $('eu-margen');
+    campo.value = a.valor ?? '';
+  }
   const [o, pr, co, mu] = await Promise.all([
     sb.from('orders').select('*').order('created_at', { ascending: false }),
     sb.from('profiles').select('*'),
@@ -178,6 +192,19 @@ $('co-crear').onclick = async () => {
   cargar();
 };
 
+// ---------- Cobro en euros ----------
+$('eu-guardar').onclick = async () => {
+  const tasa = $('eu-tasa').value.trim(), margen = $('eu-margen').value.trim();
+  const n = num(tasa);
+  if (!(tasa.startsWith('https://docs.google.com/') || (n > 0.8 && n < 1.6)) || !(num(margen) >= 0) || margen === '') {
+    $('eu-msg').textContent = 'Pon la tasa (ej. 1,0785) o el enlace publicado de la hoja, y el margen (ej. 9).';
+    return;
+  }
+  const r = await Promise.all([['tasa_eurusd', tasa], ['margen_eur', margen]].map(([clave, valor]) =>
+    sb.from('ajustes').update({ valor }).eq('clave', clave)));
+  $('eu-msg').textContent = r.some(x => x.error) ? 'No se pudo guardar.' : '✅ Guardado.';
+};
+
 // ---------- Domicilio ----------
 function pintarMunicipios() {
   $('mu-lista').innerHTML = ['La Habana', 'Mayabeque'].map(prov => `<h3 style="margin-top:10px">${prov}</h3>` +
@@ -202,7 +229,7 @@ const reiniciar = () => { leido = enlace = null; $('wa-resumen').textContent = '
 
 $('wa-pedir').onclick = () => wa(cuestionario());
 $('wa-copiar').onclick = async () => { await navigator.clipboard.writeText(cuestionario()); $('wa-copiar').textContent = '¡Copiado!'; };
-$('wa-texto').oninput = $('wa-combo').onchange = $('wa-muni').onchange = reiniciar;
+$('wa-texto').oninput = $('wa-combo').onchange = $('wa-muni').onchange = $('wa-moneda').onchange = reiniciar;
 function etiqueta(p) { return `${p.facturacion.name} ${p.facturacion.lastName} → ${p.beneficiario_nombre}`; }
 $('wa-anterior').oninput = () => {
   const p = anteriores.find(x => etiqueta(x) === $('wa-anterior').value);
@@ -240,6 +267,7 @@ $('wa-revisar').onclick = () => {
     `${combo.nombre}: ${dinero(Number(combo.precio) + Number(combo.envio))}`,
     `Domicilio ${muni.nombre}: ${dinero(muni.precio)}`,
     `Total: ${dinero(Number(combo.precio) + Number(combo.envio) + Number(muni.precio))}`,
+    ...($('wa-moneda').value === 'EUR' ? ['Se cobrará en EUROS: el importe sale al crear el enlace.'] : []),
     `Nombre: ${d.name}`, `Apellidos: ${d.lastName}`, `Correo: ${d.email}`, `Teléfono: ${d.phone}`,
     `Dirección: ${d.address}`, `Ciudad: ${d.city}`, `Código postal: ${d.postCode}`, `País: ${d.countryIso}`,
     `Nacimiento: ${nacio}`,
@@ -253,7 +281,7 @@ $('wa-crear').onclick = async () => {
   $('wa-crear').disabled = true;
   const { data, error } = await sb.functions.invoke('crear-cobro', { body: {
     // La aceptación va en el aviso del cuestionario y en el mensaje del enlace
-    para_cliente: true, acepta: true, combo_id: leido.combo.id, municipio_id: leido.muni.id, facturacion: Object.fromEntries(
+    para_cliente: true, acepta: true, moneda: $('wa-moneda').value, combo_id: leido.combo.id, municipio_id: leido.muni.id, facturacion: Object.fromEntries(
       ['name', 'lastName', 'email', 'phone', 'countryIso', 'address', 'city', 'postCode', 'dateOfBirth'].map(k => [k, d[k]])),
     beneficiario_nombre: d.beneficiario_nombre, beneficiario_telefono: d.beneficiario_telefono, beneficiario_direccion: d.beneficiario_direccion,
   } });
@@ -264,7 +292,8 @@ $('wa-crear').onclick = async () => {
     return;
   }
   enlace = { url: data.url, ref: data.reference, telefono: d.phone.replace(/\D/g, ''), nombre: d.name };
-  $('wa-resumen').textContent += `\n\n✅ ${data.reference}: ${data.url}`;
+  const importe = data.currency === 'EUR' ? `${data.amount.toFixed(2).replace('.', ',')} € (tasa ${String(data.tasa).replace('.', ',')})` : dinero(data.amount);
+  $('wa-resumen').textContent += `\n\n✅ ${data.reference} por ${importe}: ${data.url}`;
   $('wa-crear').style.display = 'none';
   $('wa-enviar').style.display = 'inline-block';
   await cargar();
