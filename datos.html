@@ -120,6 +120,20 @@ const tope = new Date().getFullYear() - 18;
 $('anio').innerHTML = opcion('', 'Año') + Array.from({ length: 85 }, (_, i) => opcion(tope - i, tope - i)).join('');
 
 // ---------- Dirección: la ciudad y el código postal salen al elegirla ----------
+// EE. UU.: registro oficial del Censo. Todos: mapa público de OpenStreetMap, al que solo va la dirección
+async function enElMapa(texto, pais) {
+  const r = await fetch(`https://photon.komoot.io/api/?limit=12&q=${encodeURIComponent(texto)}${pais === 'US' ? '&lat=25.8&lon=-80.3' : ''}`);
+  const delante = ['US', 'CA', 'GB', 'IE', 'FR'].includes(pais);
+  return (await r.json()).features.map(f => f.properties)
+    .filter(p => p.countrycode === pais && p.postcode && (p.city || p.town || p.village) && (p.street || p.type === 'street'))
+    .map(p => { const calle = p.street || p.name, n = p.housenumber;
+      return { direccion: !n ? calle : delante ? `${n} ${calle}` : `${calle} ${n}`, ciudad: p.city || p.town || p.village, estado: p.state || '', codigo_postal: p.postcode, numero: !!n }; });
+}
+async function buscarDireccion(texto, pais) {
+  const listas = await Promise.allSettled([pais === 'US' ? llamar('direccion', { texto }).then(r => r.direcciones || []) : [], enElMapa(texto, pais)]);
+  const vistas = new Set();
+  return listas.flatMap(l => l.value || []).filter(d => { const k = `${d.direccion}${d.codigo_postal}`.toLowerCase(); return !vistas.has(k) && vistas.add(k); }).slice(0, 8);
+}
 let reloj, vuelta = 0;
 $('direccion').oninput = () => {
   clearTimeout(reloj);
@@ -129,7 +143,7 @@ $('direccion').oninput = () => {
   reloj = setTimeout(async () => {
     const yo = ++vuelta;
     $('ayuda-dir').textContent = 'Buscando tu dirección…';
-    const { direcciones = [] } = await llamar('direccion', { texto, pais: $('pais').value }).catch(() => ({}));
+    const direcciones = await buscarDireccion(texto, $('pais').value);
     if (yo !== vuelta || $('direccion').value.trim() !== texto) return;
     $('ayuda-dir').textContent = direcciones.length ? '¿Es alguna de estas? Tócala:' : 'No la encontramos. Escribe tú la ciudad y el código postal.';
     $('lista').replaceChildren(...direcciones.map(d => {
