@@ -69,7 +69,8 @@
       <input id="np-bdir" aria-label="Dirección en Cuba" placeholder="Dirección en Cuba">
       <select id="np-muni" aria-label="Municipio"></select>
       <h3 style="margin-top:14px">Qué se envía</h3>
-      <select id="np-combo" aria-label="Combo"></select>
+      <div id="np-combos"></div>
+      <button type="button" class="sec" id="np-mas">+ Añadir otro combo</button>
       <select id="np-moneda" aria-label="Moneda"><option value="USD">Cobrar en dólares ($)</option><option value="EUR">Cobrar en euros (€)</option></select>
       <p id="np-total" style="font-weight:700;margin-top:10px;min-height:1.5em"></p>
       <button id="np-crear">Crear enlace</button> <button type="button" class="sec" id="np-cancelar">Cancelar</button>
@@ -191,7 +192,10 @@ async function cargar() {
     `<optgroup label="${prov}">` + municipios.filter(m => m.provincia === prov && m.precio != null).map(m =>
       `<option value="${m.id}">${esc(m.nombre)} — domicilio ${dinero(m.precio)}</option>`).join('') + '</optgroup>').join('');
   $('wa-muni').value = muniElegido;
-  for (const k of ['combo', 'muni']) { const v = $('np-' + k).value; $('np-' + k).innerHTML = $('wa-' + k).innerHTML; $('np-' + k).value = v; }
+  const muniNuevo = $('np-muni').value;
+  $('np-muni').innerHTML = $('wa-muni').innerHTML;
+  $('np-muni').value = muniNuevo;
+  pintarLineas(leerLineas());
   cargarEnlaces();
   // Clientes que ya pidieron por WhatsApp: el pedido más reciente de cada correo
   anteriores = [...new Map(o.data.filter(p => p.facturacion?.email).reverse().map(p => [p.facturacion.email, p])).values()];
@@ -368,6 +372,7 @@ const mensajeEnlace = (s) => `Hola ${s.nombre}, tu pedido de La Familiar está l
 function cerrarPedido() {
   elegido = null;
   $('np-form').reset();
+  pintarLineas([]);
   $('np-form').style.display = $('np-listo').style.display = 'none';
   $('np-hallados').innerHTML = $('np-msg').textContent = $('np-total').textContent = '';
 }
@@ -409,10 +414,27 @@ function elegirCliente(c) {
   $(!c ? 'np-nombre' : c.telefono ? 'np-bnombre' : 'np-tel').focus();
 }
 
-$('np-combo').onchange = $('np-muni').onchange = $('np-moneda').onchange = () => {
-  const c = combos.find(x => x.id == $('np-combo').value), m = municipios.find(x => x.id == $('np-muni').value);
-  $('np-total').textContent = c && m ? `Total: ${dinero(Number(c.precio) + Number(c.envio) + Number(m.precio))}${$('np-moneda').value === 'EUR' ? ' (se cobra en euros al cambio del día)' : ''}` : '';
-};
+// Un pedido puede llevar varios combos; el domicilio se cobra una sola vez
+const leerLineas = () => [...document.querySelectorAll('.np-linea')].map(f => ({ id: f.querySelector('select').value, cantidad: f.querySelector('input').value }));
+function pintarLineas(lineas) {
+  if (!lineas.length) lineas = [{ id: '', cantidad: 1 }];
+  $('np-combos').innerHTML = lineas.map((l, i) => `
+    <div class="np-linea" style="display:flex;gap:8px;align-items:center">
+      <select aria-label="Combo ${i + 1}" style="flex:1;min-width:0">${$('wa-combo').innerHTML}</select>
+      <input type="number" min="1" max="20" step="1" inputmode="numeric" aria-label="Cantidad del combo ${i + 1}" title="Cantidad" value="${esc(l.cantidad)}" style="width:68px;flex:none">
+      ${lineas.length > 1 ? `<button type="button" class="sec" aria-label="Quitar combo ${i + 1}" onclick="pintarLineas(leerLineas().filter((_, j) => j !== ${i}))">✕</button>` : ''}
+    </div>`).join('');
+  document.querySelectorAll('.np-linea select').forEach((s, i) => { s.value = lineas[i].id; if (s.selectedIndex < 0) s.value = ''; });
+  $('np-mas').style.display = lineas.length >= 5 ? 'none' : '';
+  sumarPedido();
+}
+$('np-mas').onclick = () => { pintarLineas([...leerLineas(), { id: '', cantidad: 1 }]); [...document.querySelectorAll('.np-linea select')].at(-1).focus(); };
+function sumarPedido() {
+  const m = municipios.find(x => x.id == $('np-muni').value);
+  const suma = leerLineas().reduce((t, l) => { const c = combos.find(x => x.id == l.id); return c ? t + (Number(c.precio) + Number(c.envio)) * (Number(l.cantidad) || 0) : t; }, 0);
+  $('np-total').textContent = suma && m ? `Total: ${dinero(suma + Number(m.precio))} (combos ${dinero(suma)} + domicilio ${dinero(m.precio)})${$('np-moneda').value === 'EUR' ? '. Se cobra en euros al cambio del día' : ''}` : '';
+}
+$('np-combos').oninput = $('np-muni').onchange = $('np-moneda').onchange = sumarPedido;
 $('np-bdir').oninput = () => {
   if ($('np-muni').value) return;
   const m = municipioEn($('np-bdir').value, municipios.filter(x => x.precio != null));
@@ -422,16 +444,16 @@ $('np-bdir').oninput = () => {
 $('np-form').onsubmit = async (e) => {
   e.preventDefault();
   const v = (k) => $('np-' + k).value.trim(), d = digitos(v('tel'));
-  const conTel = !elegido?.telefono;
+  const conTel = !elegido?.telefono, lineas = leerLineas();
   const falta = conTel && d.length < 8 ? 'el teléfono del cliente' : conTel && !v('tel').startsWith('+') && !/^1?\d{10}$/.test(d) ? 'el código del país en el teléfono, ej. +34' : !elegido && !(v('nombre') && v('apellidos')) ? 'el nombre y los apellidos del cliente'
-    : !v('bnombre') ? 'quién recibe' : !v('bdir') ? 'la dirección en Cuba' : !v('muni') ? 'el municipio' : !v('combo') ? 'el combo' : '';
+    : !v('bnombre') ? 'quién recibe' : !v('bdir') ? 'la dirección en Cuba' : !v('muni') ? 'el municipio' : lineas.some(l => !l.id) ? 'elegir el combo' : lineas.some(l => !/^([1-9]|1\d|20)$/.test(l.cantidad)) ? 'una cantidad válida, de 1 a 20' : '';
   if (falta) { $('np-msg').textContent = `Falta ${falta}.`; return; }
   const duda = elegido && (!elegido.telefono || elegido.dudosos.includes('telefono'));
   if (duda && !confirm(`¿Seguro que el ${conTel ? v('tel') : elegido.telefono} es de ${nombreDe(elegido)}? El enlace le mostrará la dirección que tenemos.`)) return;
   $('np-crear').disabled = true;
   const { data, error } = await sb.rpc('crear_solicitud', { p: { cliente_id: elegido?.id ?? null, identidad: !!duda, telefono: conTel ? telefonoLimpio(v('tel'), v('tel').startsWith('+') ? '' : 'US') : '',
     nombre: v('nombre'), apellidos: v('apellidos'), beneficiario_nombre: v('bnombre'), beneficiario_telefono: v('btel'), beneficiario_direccion: v('bdir'),
-    municipio_id: v('muni'), combo_id: v('combo'), moneda: v('moneda') } });
+    municipio_id: v('muni'), combos: lineas.map(l => ({ id: Number(l.id), cantidad: Number(l.cantidad) })), moneda: v('moneda') } });
   $('np-crear').disabled = false;
   if (error) { $('np-msg').textContent = '❌ ' + (error.code === 'P0001' ? error.message : 'No se pudo crear el enlace.'); return; }
   cerrarPedido();
