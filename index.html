@@ -41,6 +41,9 @@
       : `El pago del pedido ${ref} no se completó. Escríbenos por WhatsApp y te ayudamos.`;
     if (q.get('pago') !== 'ok') el.className = 'error';
     el.style.display = 'block';
+    // Quien acaba de pagar solo ve eso, no el aviso de mantenimiento
+    document.querySelectorAll('.card > h2, .card > p:not(#pago)').forEach(x => x.remove());
+    document.title = 'La Familiar';
   }
 </script>
 </body>

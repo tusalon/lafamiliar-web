@@ -367,7 +367,7 @@ let hallados = [], elegido = null, creado = null;
 const nombreDe = (c) => `${c.nombre} ${c.apellidos}`.trim();
 const dineroEn = (n, m) => m === 'EUR' ? `${Number(n).toFixed(2).replace('.', ',')} €` : dinero(n);
 const enlaceDe = (s) => `${location.origin}/datos.html#${s.token}`;
-const mensajeEnlace = (s) => `Hola ${s.nombre}, tu pedido de La Familiar está listo 🧡\n${s.combo_nombre} para ${s.beneficiario_nombre}${s.cobro != null ? `: ${dineroEn(s.cobro, s.moneda)}` : ''}\n\nAbre tu enlace, revisa tus datos y paga con tu tarjeta:\n${enlaceDe(s)}\n\nEs solo para ti y vale 3 días.`;
+const mensajeEnlace = (s) => `Hola ${s.nombre} 🧡 Tu pedido de La Familiar:\n${s.combo_nombre} para ${s.beneficiario_nombre}${s.cobro != null ? `, ${dineroEn(s.cobro, s.moneda)}` : ''}\n\nPaga aquí con tu tarjeta (vale 3 días):\n${enlaceDe(s)}`;
 
 function cerrarPedido() {
   elegido = null;
