@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#d97706">
+<title>La Familiar — Completa tus datos</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  body { font-family:system-ui,-apple-system,sans-serif; background:#fffbf5; color:#292524; padding:20px 16px 48px; line-height:1.45; }
+  main { max-width:460px; margin:0 auto; }
+  h1 { font-size:1.35rem; }
+  h2 { font-size:1.1rem; margin-bottom:4px; }
+  p { color:#57534e; }
+  .caja { background:#fff; border:1px solid #e7e5e4; border-radius:14px; padding:18px; margin-top:14px; }
+  .importe { font-size:1.9rem; font-weight:700; margin-top:6px; }
+  label { display:block; font-weight:600; font-size:.95rem; margin-top:14px; }
+  input, select { width:100%; padding:12px; margin-top:5px; border:1px solid #a8a29e; border-radius:10px; font:inherit; font-size:16px; background:#fff; color:inherit; }
+  input:focus, select:focus, button:focus-visible { outline:3px solid #fcd34d; outline-offset:1px; border-color:#b45309; }
+  #ayuda-dir { margin-top:6px; }
+  .mal { border-color:#b91c1c; background:#fef2f2; }
+  .tres, .dos { display:grid; gap:8px; grid-template-columns:1fr 1.5fr 1.2fr; }
+  .dos { grid-template-columns:1.6fr 1fr; }
+  #lista { list-style:none; padding:0; border:1px solid #d6d3d1; border-radius:10px; margin-top:4px; overflow:hidden; }
+  #lista:empty { display:none; }
+  #lista button { width:100%; text-align:left; background:#fff; border:0; border-bottom:1px solid #f5f5f4; padding:12px; font:inherit; cursor:pointer; color:inherit; }
+  #lista button:hover { background:#fef3c7; }
+  #lista small, .nota { color:#57534e; font-size:.85rem; }
+  .acepta { display:flex; gap:10px; align-items:flex-start; font-weight:400; }
+  .acepta input { width:22px; height:22px; flex:none; margin:0; }
+  #continuar, .boton { display:block; width:100%; margin-top:18px; padding:15px; border:0; border-radius:12px; background:#b45309; color:#fff; font:inherit; font-size:1.1rem; font-weight:700; cursor:pointer; text-align:center; text-decoration:none; }
+  #continuar:disabled { opacity:.6; }
+  #error { color:#b91c1c; margin-top:10px; font-weight:600; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🧡 La Familiar</h1>
+  <div class="caja" id="aviso" role="status"><p>Abriendo tu pedido…</p></div>
+  <form id="form" hidden novalidate>
+    <div class="caja">
+      <h2 id="hola"></h2>
+      <p id="resumen"></p>
+      <div class="importe" id="importe"></div>
+    </div>
+    <div class="caja" id="datos">
+      <h2 id="t-datos">Completa tus datos</h2>
+      <p class="nota">Los necesita el banco para aceptar tu tarjeta. Solo te pedimos lo que falta.</p>
+      <div data-grupo="nombre"><label for="nombre">Nombre</label><input id="nombre" autocomplete="given-name"></div>
+      <div data-grupo="apellidos"><label for="apellidos">Apellidos</label><input id="apellidos" autocomplete="family-name"></div>
+      <div data-grupo="email"><label for="email">Correo electrónico</label><input id="email" type="email" autocomplete="email" inputmode="email"></div>
+      <div data-grupo="direccion">
+        <p id="confirma" hidden style="margin-top:14px;padding:10px;border-radius:10px;background:#fef3c7;color:#78350f">Tenemos esta dirección. Corrígela si algo no está bien.</p>
+        <label for="pais">País donde vives</label><select id="pais" autocomplete="country"></select>
+        <label for="direccion">Dirección: número y calle</label>
+        <input id="direccion" autocomplete="off" aria-describedby="ayuda-dir">
+        <p class="nota" id="ayuda-dir" aria-live="polite">Escribe y elige tu dirección de la lista. Si no sale, sigue a mano.</p>
+        <ul id="lista"></ul>
+        <label for="apto">Apartamento <span class="nota">(si tienes)</span></label><input id="apto" autocomplete="off">
+        <div class="dos">
+          <div><label for="ciudad">Ciudad</label><input id="ciudad" autocomplete="address-level2"></div>
+          <div><label for="codigo_postal">Código postal</label><input id="codigo_postal" autocomplete="postal-code"></div>
+        </div>
+      </div>
+      <div data-grupo="fecha_nacimiento" role="group" aria-labelledby="t-nac">
+        <label id="t-nac" for="dia">Fecha de nacimiento</label>
+        <div class="tres"><select id="dia" aria-label="Día"></select><select id="mes" aria-label="Mes"></select><select id="anio" aria-label="Año"></select></div>
+      </div>
+    </div>
+    <div class="caja">
+      <label class="acepta" style="margin:0"><input type="checkbox" id="acepta"><span>Mis datos son correctos y acepto que La Familiar los use para mi pago con TropiPay y los <a href="https://www.tropipay.com/terms" target="_blank" rel="noopener">términos de TropiPay</a>.</span></label>
+      <p id="error" role="alert"></p>
+      <button id="continuar">Continuar al pago</button>
+      <p class="nota" style="margin-top:10px">En el siguiente paso pones tu tarjeta en la página segura de TropiPay. Nunca nos la mandes por WhatsApp.</p>
+    </div>
+  </form>
+</main>
+<script src="config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const token = location.hash.slice(1);
+let pide = {};
+
+async function llamar(accion, mas = {}) {
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/datos-cliente`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY }, body: JSON.stringify({ token, accion, ...mas }) });
+  return r.json();
+}
+const MENSAJES = {
+  enlace: 'Este enlace no es válido. Pídenos uno nuevo por WhatsApp.',
+  caducado: 'Este enlace ya caducó. Pídenos uno nuevo por WhatsApp.',
+  espera: 'Ya estamos preparando tu pago. Espera unos segundos y vuelve a pulsar.',
+  tropipay: 'No pudimos abrir el pago. Revisa tus datos e inténtalo otra vez; si sigue igual, escríbenos por WhatsApp.',
+};
+const mensaje = (e) => MENSAJES[e] || 'Algo falló. Inténtalo otra vez en un momento.';
+const aviso = (texto) => { $('form').hidden = true; $('aviso').hidden = false; $('aviso').innerHTML = '<p></p>'; $('aviso').firstChild.textContent = texto; };
+function irAPagar(url) {
+  if (!/^https:\/\//.test(url)) return aviso(mensaje());
+  aviso('Abriendo la página de pago…');
+  const a = Object.assign(document.createElement('a'), { href: url, className: 'boton', textContent: 'Ir a pagar' });
+  $('aviso').append(a);
+  location.href = url;
+}
+
+// ---------- Listas ----------
+const nombres = new Intl.DisplayNames('es', { type: 'region' });
+const PRIMEROS = ['US', 'ES', 'IT', 'MX', 'CA', 'UY', 'CL', 'BR', 'DE', 'FR', 'GB'];
+const OTROS = ['AR', 'AT', 'BE', 'BO', 'CH', 'CO', 'CR', 'CZ', 'DK', 'DO', 'EC', 'FI', 'GR', 'GT', 'GY', 'HN', 'HU', 'IE', 'JM', 'NI', 'NL', 'NO', 'PA', 'PE', 'PL', 'PR', 'PT', 'PY', 'RO', 'SE', 'SR', 'SV', 'VE']
+  .sort((a, b) => nombres.of(a).localeCompare(nombres.of(b), 'es'));
+const opcion = (v, t) => `<option value="${v}">${t}</option>`;
+$('pais').innerHTML = [...PRIMEROS, ...OTROS].map(p => opcion(p, nombres.of(p))).join('');
+$('dia').innerHTML = opcion('', 'Día') + Array.from({ length: 31 }, (_, i) => opcion(String(i + 1).padStart(2, '0'), i + 1)).join('');
+$('mes').innerHTML = opcion('', 'Mes') + ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+  .map((m, i) => opcion(String(i + 1).padStart(2, '0'), m)).join('');
+const tope = new Date().getFullYear() - 18;
+$('anio').innerHTML = opcion('', 'Año') + Array.from({ length: 85 }, (_, i) => opcion(tope - i, tope - i)).join('');
+
+// ---------- Dirección: la ciudad y el código postal salen al elegirla ----------
+let reloj, vuelta = 0;
+$('direccion').oninput = () => {
+  clearTimeout(reloj);
+  $('lista').innerHTML = '';
+  const texto = $('direccion').value.trim();
+  if (texto.length < 6 || !/[a-záéíóúñ]{2}/i.test(texto)) return;
+  reloj = setTimeout(async () => {
+    const yo = ++vuelta;
+    $('ayuda-dir').textContent = 'Buscando tu dirección…';
+    const { direcciones = [] } = await llamar('direccion', { texto, pais: $('pais').value }).catch(() => ({}));
+    if (yo !== vuelta || $('direccion').value.trim() !== texto) return;
+    $('ayuda-dir').textContent = direcciones.length ? '¿Es alguna de estas? Tócala:' : 'No la encontramos. Escribe tú la ciudad y el código postal.';
+    $('lista').replaceChildren(...direcciones.map(d => {
+      const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('small');
+      b.type = 'button';
+      b.append(d.direccion, document.createElement('br'), s);
+      s.textContent = [d.ciudad, d.estado, d.codigo_postal].filter(Boolean).join(', ');
+      b.onclick = () => {
+        // Si el mapa solo conoce la calle, se queda el número que escribió el cliente
+        $('direccion').value = d.numero === false ? texto : d.direccion;
+        $('ciudad').value = d.ciudad; $('codigo_postal').value = d.codigo_postal;
+        $('lista').innerHTML = ''; $('ayuda-dir').textContent = '✅ Ciudad y código postal puestos.';
+        for (const k of ['direccion', 'ciudad', 'codigo_postal']) $(k).classList.remove('mal');
+        $('apto').focus();
+      };
+      li.append(b);
+      return li;
+    }));
+  }, 600);
+};
+$('pais').onchange = () => $('direccion').oninput();
+
+// ---------- Abrir y enviar ----------
+async function abrir() {
+  if (!/^[0-9a-f]{64}$/.test(token)) return aviso(MENSAJES.enlace);
+  const r = await llamar('ver').catch(() => ({}));
+  if (r.estado === 'pagado') return aviso('✅ Este pedido ya está pagado. ¡Gracias!');
+  if (r.estado === 'pagar') return irAPagar(r.url);
+  if (r.estado !== 'datos') return aviso(mensaje(r.error));
+  pide = r.pide;
+  $('hola').textContent = r.nombre ? `Hola, ${r.nombre}` : 'Hola';
+  $('resumen').textContent = `${r.combo} para ${r.recibe}, con entrega en ${r.municipio}.`;
+  $('importe').textContent = r.moneda === 'EUR' ? `${r.importe.toFixed(2).replace('.', ',')} €` : `$${r.importe.toFixed(2)}`;
+  for (const g of document.querySelectorAll('[data-grupo]')) g.hidden = !pide[g.dataset.grupo];
+  $('datos').hidden = !Object.keys(pide).length;
+  if (pide.direccion?.direccion) {
+    $('confirma').hidden = false;
+    $('t-datos').textContent = 'Confirma y completa tus datos';
+    for (const k of ['direccion', 'ciudad', 'codigo_postal']) $(k).value = pide.direccion[k] || '';
+    if (pide.direccion.pais) $('pais').value = pide.direccion.pais;
+  }
+  $('aviso').hidden = true;
+  $('form').hidden = false;
+}
+
+$('form').addEventListener('input', (e) => e.target.classList.remove('mal'));
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const datos = {}, malos = [], v = (k) => $(k).value.trim();
+  const exige = (k, ok) => { $(k).classList.toggle('mal', !ok); if (!ok) malos.push(k); };
+  for (const k of ['nombre', 'apellidos']) if (pide[k]) { datos[k] = v(k); exige(k, datos[k]); }
+  if (pide.email) { datos.email = v('email'); exige('email', /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(datos.email)); }
+  if (pide.direccion) {
+    for (const k of ['direccion', 'ciudad', 'codigo_postal', 'pais']) { datos[k] = v(k); exige(k, datos[k]); }
+    if (datos.pais === 'US') exige('codigo_postal', /^\d{5}(-\d{4})?$/.test(datos.codigo_postal));
+    if (v('apto')) datos.direccion += ` ${/^\d+\w?$|^[a-z]$/i.test(v('apto')) ? 'Apt ' : ''}${v('apto')}`;
+  }
+  if (pide.fecha_nacimiento) {
+    datos.fecha_nacimiento = `${v('anio')}-${v('mes')}-${v('dia')}`;
+    const d = new Date(datos.fecha_nacimiento + 'T00:00:00Z'), ok = !isNaN(d) && d.toISOString().slice(0, 10) === datos.fecha_nacimiento;
+    for (const k of ['dia', 'mes', 'anio']) exige(k, ok);
+  }
+  if (malos.length) { $('error').textContent = 'Revisa los campos marcados en rojo.'; $(malos[0]).focus(); return; }
+  if (!$('acepta').checked) { $('error').textContent = 'Marca la casilla para continuar.'; $('acepta').focus(); return; }
+  $('error').textContent = '';
+  $('continuar').disabled = true; $('continuar').textContent = 'Preparando tu pago…';
+  const r = await llamar('enviar', { datos, acepta: true }).catch(() => ({}));
+  if (r.estado === 'pagar') return irAPagar(r.url);
+  $('continuar').disabled = false; $('continuar').textContent = 'Continuar al pago';
+  if (r.error === 'falta') {
+    const campo = r.campo === 'fecha_nacimiento' ? 'anio' : r.campo;
+    $('error').textContent = campo === 'anio' ? 'Revisa tu fecha de nacimiento: debes ser mayor de 18 años.' : 'Revisa los campos marcados en rojo.';
+    if (!pide[r.campo] && !['ciudad', 'codigo_postal', 'pais', 'direccion'].includes(r.campo)) { pide[r.campo] = {}; document.querySelector(`[data-grupo="${r.campo}"]`).hidden = false; $('datos').hidden = false; }
+    $(campo)?.classList.add('mal'); $(campo)?.focus();
+  } else $('error').textContent = mensaje(r.error);
+};
+abrir();
+</script>
+</body>
+</html>

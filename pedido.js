@@ -4,6 +4,10 @@ const PAISES = {
   MX: ['mexico'], IT: ['italia'], DE: ['alemania'], FR: ['francia'],
   GB: ['reino unido', 'inglaterra', 'uk'], UY: ['uruguay'], CL: ['chile'], BR: ['brasil'],
   BE: ['belgica'], HU: ['hungria', 'hungary'], IE: ['irlanda', 'ireland'], SE: ['suecia', 'sweden'],
+  AR: ['argentina'], AT: ['austria'], BO: ['bolivia'], CH: ['suiza'], CO: ['colombia'], CR: ['costa rica'], CZ: ['chequia'], DK: ['dinamarca'],
+  DO: ['republica dominicana'], EC: ['ecuador'], FI: ['finlandia'], GR: ['grecia'], GT: ['guatemala'], GY: ['guyana'], HN: ['honduras'], JM: ['jamaica'],
+  NI: ['nicaragua'], NL: ['paises bajos', 'holanda'], NO: ['noruega'], PA: ['panama'], PE: ['peru'], PL: ['polonia'], PR: ['puerto rico'], PT: ['portugal'],
+  PY: ['paraguay'], RO: ['rumania'], SR: ['surinam'], SV: ['el salvador'], VE: ['venezuela'],
 };
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const MESES_EN = { jan: 1, apr: 4, aug: 8, dec: 12 };
