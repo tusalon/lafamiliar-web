@@ -53,15 +53,16 @@
 <div id="panel" style="display:none">
   <div class="caja" id="np-caja">
     <h1>Nuevo pedido</h1>
-    <small>1. Busca el teléfono de quien te escribió. 2. Pon quién recibe y el combo. 3. Mándale su enlace: completa lo que falte y paga.</small>
+    <small>1. Busca a quien te escribió, por teléfono o por nombre. 2. Pon quién recibe y el combo. 3. Mándale su enlace: completa lo que falte y paga.</small>
     <form id="np-buscar" style="display:flex;gap:8px;align-items:flex-end">
-      <input id="np-tel" type="tel" inputmode="tel" aria-label="Teléfono del cliente" placeholder="Teléfono del cliente, ej. +1 305 555 0100">
+      <input id="np-q" type="search" aria-label="Teléfono o nombre del cliente" placeholder="Teléfono o nombre del cliente" autocomplete="off">
       <button style="white-space:nowrap">Buscar</button>
     </form>
     <div id="np-hallados" aria-live="polite"></div>
     <form id="np-form" style="display:none">
       <div id="np-quien" class="cl-dato" style="margin-top:10px"></div>
       <div id="np-nuevo"><input id="np-nombre" aria-label="Nombre" placeholder="Nombre del cliente"><input id="np-apellidos" aria-label="Apellidos" placeholder="Apellidos del cliente"></div>
+      <input id="np-tel" type="tel" aria-label="Teléfono del cliente" placeholder="Su teléfono de WhatsApp, ej. +1 305 555 0100">
       <h3 style="margin-top:14px">Quién recibe en Cuba</h3>
       <input id="np-bnombre" aria-label="Nombre de quien recibe" placeholder="Nombre de quien recibe">
       <input id="np-btel" type="tel" aria-label="Teléfono en Cuba" placeholder="Teléfono en Cuba">
@@ -370,19 +371,20 @@ function cerrarPedido() {
   $('np-form').style.display = $('np-listo').style.display = 'none';
   $('np-hallados').innerHTML = $('np-msg').textContent = $('np-total').textContent = '';
 }
-$('np-cancelar').onclick = () => { cerrarPedido(); $('np-tel').value = ''; };
+$('np-cancelar').onclick = () => { cerrarPedido(); $('np-q').value = ''; };
 
 $('np-buscar').onsubmit = async (e) => {
   e.preventDefault();
   cerrarPedido();
-  if (digitos($('np-tel').value).length < 8) { $('np-msg').textContent = 'Escribe el teléfono completo.'; return; }
-  const { data, error } = await sb.rpc('buscar_por_telefono', { p: $('np-tel').value });
+  const q = $('np-q').value.trim(), esNombre = /[a-záéíóúüñ]/i.test(q);
+  if (esNombre ? q.length < 3 : digitos(q).length < 8) { $('np-msg').textContent = 'Escribe el teléfono completo, o al menos 3 letras del nombre.'; return; }
+  const { data, error } = await sb.rpc('buscar_cliente', { p: q });
   if (error) { $('np-msg').textContent = 'No se pudo buscar. Inténtalo otra vez.'; return; }
   hallados = data;
   if (!data.length) { elegirCliente(null); return; }
-  $('np-hallados').innerHTML = data.map((c, i) => {
+  $('np-hallados').innerHTML = (data.length === 10 ? '<small>Hay más: escribe también el apellido para afinar.</small>' : '') + data.map((c, i) => {
     const dudaTel = c.dudosos.includes('telefono');
-    return `<div class="cl-dato ${dudaTel ? 'duda' : ''}"><span><strong>${esc(nombreDe(c))}</strong><br><small>${dudaTel ? 'Teléfono sin confirmar: pregúntale su nombre antes de elegirlo'
+    return `<div class="cl-dato ${dudaTel ? 'duda' : ''}"><span><strong>${esc(nombreDe(c))}</strong> <small>${c.telefono ? esc(c.telefono) : 'sin teléfono'}</small><br><small>${dudaTel ? 'Teléfono sin confirmar: comprueba que es esta persona antes de elegirla'
       : c.faltan.length || c.dudosos.length ? 'Le pediremos lo que falta en el enlace' : 'Ficha completa: solo tendrá que pagar'}${c.beneficiario_nombre ? `<br>Último envío: ${esc(c.beneficiario_nombre)}` : ''}</small></span>
       <button type="button" onclick="elegirCliente(hallados[${i}])">${dudaTel ? 'Sí, es esta persona' : 'Elegir'}</button></div>`;
   }).join('') + '<button type="button" class="sec" onclick="elegirCliente(null)">No es ninguno: cliente nuevo</button>';
@@ -393,13 +395,18 @@ function elegirCliente(c) {
   elegido = c;
   $('np-form').style.display = 'block';
   $('np-nuevo').style.display = c ? 'none' : 'block';
+  // El teléfono solo se pide si es nuevo o si su ficha no lo tiene
+  $('np-tel').style.display = c?.telefono ? 'none' : 'block';
+  const q = $('np-q').value.trim();
+  if (!c?.telefono && digitos(q).length >= 8) $('np-tel').value = q;
+  if (!c && /[a-záéíóúüñ]/i.test(q)) { const [n, ...a] = q.split(/\s+/); $('np-nombre').value = n; $('np-apellidos').value = a.join(' '); }
   $('np-quien').textContent = c ? `👤 ${nombreDe(c)}` : '🆕 Cliente nuevo: pon su nombre y apellidos. Lo demás lo completa él en el enlace.';
   if (c) {
     $('np-bnombre').value = c.beneficiario_nombre || ''; $('np-btel').value = c.beneficiario_telefono || ''; $('np-bdir').value = c.beneficiario_direccion || '';
     $('np-muni').value = municipios.find(m => m.nombre === c.municipio && m.precio != null)?.id ?? '';
-    if (!c.telefono) $('np-msg').textContent = 'Esta ficha no tiene teléfono: escríbelo arriba.';
+    if (!c.telefono) $('np-msg').textContent = 'Su ficha no tiene teléfono: pon el número desde el que te escribe.';
   }
-  $(c ? 'np-bnombre' : 'np-nombre').focus();
+  $(!c ? 'np-nombre' : c.telefono ? 'np-bnombre' : 'np-tel').focus();
 }
 
 $('np-combo').onchange = $('np-muni').onchange = $('np-moneda').onchange = () => {
@@ -415,19 +422,20 @@ $('np-bdir').oninput = () => {
 $('np-form').onsubmit = async (e) => {
   e.preventDefault();
   const v = (k) => $('np-' + k).value.trim(), d = digitos(v('tel'));
-  const falta = d.length < 8 ? 'el teléfono del cliente' : !v('tel').startsWith('+') && !/^1?\d{10}$/.test(d) ? 'el código del país en el teléfono, ej. +34' : !elegido && !(v('nombre') && v('apellidos')) ? 'el nombre y los apellidos del cliente'
+  const conTel = !elegido?.telefono;
+  const falta = conTel && d.length < 8 ? 'el teléfono del cliente' : conTel && !v('tel').startsWith('+') && !/^1?\d{10}$/.test(d) ? 'el código del país en el teléfono, ej. +34' : !elegido && !(v('nombre') && v('apellidos')) ? 'el nombre y los apellidos del cliente'
     : !v('bnombre') ? 'quién recibe' : !v('bdir') ? 'la dirección en Cuba' : !v('muni') ? 'el municipio' : !v('combo') ? 'el combo' : '';
   if (falta) { $('np-msg').textContent = `Falta ${falta}.`; return; }
   const duda = elegido && (!elegido.telefono || elegido.dudosos.includes('telefono'));
-  if (duda && !confirm(`¿Seguro que el ${v('tel')} es de ${nombreDe(elegido)}? El enlace le mostrará la dirección que tenemos.`)) return;
+  if (duda && !confirm(`¿Seguro que el ${conTel ? v('tel') : elegido.telefono} es de ${nombreDe(elegido)}? El enlace le mostrará la dirección que tenemos.`)) return;
   $('np-crear').disabled = true;
-  const { data, error } = await sb.rpc('crear_solicitud', { p: { cliente_id: elegido?.id ?? null, identidad: !!duda, telefono: telefonoLimpio(v('tel'), v('tel').startsWith('+') ? '' : 'US'),
+  const { data, error } = await sb.rpc('crear_solicitud', { p: { cliente_id: elegido?.id ?? null, identidad: !!duda, telefono: conTel ? telefonoLimpio(v('tel'), v('tel').startsWith('+') ? '' : 'US') : '',
     nombre: v('nombre'), apellidos: v('apellidos'), beneficiario_nombre: v('bnombre'), beneficiario_telefono: v('btel'), beneficiario_direccion: v('bdir'),
     municipio_id: v('muni'), combo_id: v('combo'), moneda: v('moneda') } });
   $('np-crear').disabled = false;
   if (error) { $('np-msg').textContent = '❌ ' + (error.code === 'P0001' ? error.message : 'No se pudo crear el enlace.'); return; }
   cerrarPedido();
-  $('np-tel').value = '';
+  $('np-q').value = '';
   creado = data;
   $('np-msg').textContent = `✅ Enlace listo para ${nombreDe(data)}: ${data.combo_nombre}${data.cobro != null ? `, ${dineroEn(data.cobro, data.moneda)}` : ''}.`;
   $('np-listo').style.display = 'block';
@@ -545,7 +553,7 @@ async function resolverDireccion(id, usar) {
 function usarCliente(id) {
   const c = clientes.find(x => x.id === id);
   const p = anteriores.find(x => x.facturacion.email.trim().toLowerCase() === c.email);
-  if (c.telefono) $('np-tel').value = c.telefono;
+  $('np-q').value = c.telefono || nombreDe(c);
   elegirCliente({ ...c, dudosos: dudosos(c).concat(direccionDudosa(c) ? 'direccion' : []), ...(p ? { beneficiario_nombre: p.beneficiario_nombre,
     beneficiario_telefono: p.beneficiario_telefono, beneficiario_direccion: p.beneficiario_direccion, municipio: p.municipio } : {}) });
   $('np-caja').scrollIntoView({ behavior: 'smooth' });
