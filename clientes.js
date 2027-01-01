@@ -8,6 +8,7 @@ const CAMPOS_CLIENTE = {
 // Datos que pueden quedar por confirmar con el cliente
 const CONFIRMABLES = ['telefono', 'ciudad', 'codigo_postal', 'fecha_nacimiento'];
 const dudosos = (c) => CONFIRMABLES.filter(k => c[k] && (c.por_confirmar || []).includes(k));
+const direccionDudosa = (c) => ['sugerida', 'cp', 'no_encontrada'].includes(c.direccion_revision);
 const faltanCliente = (c) => Object.keys(CAMPOS_CLIENTE).filter(k => !c[k]);
 
 // Cada palabra debe salir en el nombre, los apellidos o el correo; si escribes números, busca en el teléfono
@@ -71,13 +72,15 @@ function mensajeConfirmar(c) {
   }
   const faltan = faltanCliente(c).map(k => CAMPOS_CLIENTE[k]);
   const estimados = dudosos(c).map(k => [CAMPOS_CLIENTE[k], k === 'fecha_nacimiento' ? c[k].split('-').reverse().join('/') : c[k]]);
+  const calle = c.direccion_revision === 'sugerida' ? c.direccion_sugerida : c.direccion;
+  const revisar = [...(calle && (estimados.length || direccionDudosa(c)) ? [['Dirección', calle]] : []), ...estimados];
   return [
     `Hola${c.nombre ? ' ' + c.nombre : ''}, te escribimos de La Familiar 🧡`,
     'Queremos dejar listos tus datos de facturación para que en tu próxima compra solo pongas la tarjeta.',
-    ...(estimados.length ? ['', '¿Esto es correcto?', ...(c.direccion ? [`Dirección: ${c.direccion}`] : []), ...estimados.map(([k, v]) => `${k}: ${v}`)] : []),
-    ...(faltan.length ? ['', estimados.length ? 'Y nos falta:' : 'Nos falta:', ...faltan.map(f => `• ${f}`)] : []),
+    ...(revisar.length ? ['', '¿Esto es correcto?', ...revisar.map(([k, v]) => `${k}: ${v}`)] : []),
+    ...(faltan.length ? ['', revisar.length ? 'Y nos falta:' : 'Nos falta:', ...faltan.map(f => `• ${f}`)] : []),
     '', 'No mandes datos de tu tarjeta. Gracias.',
   ].join('\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { dudosos, faltanCliente, buscarClientes, limpiarCliente, fusionarCliente, leerCSV, textoPedido, mensajeConfirmar };
+if (typeof module !== 'undefined') module.exports = { direccionDudosa, dudosos, faltanCliente, buscarClientes, limpiarCliente, fusionarCliente, leerCSV, textoPedido, mensajeConfirmar };

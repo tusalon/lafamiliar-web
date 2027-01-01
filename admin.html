@@ -70,7 +70,7 @@
   <details class="caja" id="cl-caja">
     <summary>Clientes <small id="cl-total"></small></summary>
     <input id="cl-buscar" type="search" placeholder="🔍 Nombre, apellido, correo o teléfono" autocomplete="off">
-    <select id="cl-filtro"><option value="">Todos</option><option value="confirmar">Con algo por confirmar</option><option value="telefono">Teléfono por confirmar</option><option value="sintel">Sin teléfono</option><option value="falta">Les falta algún dato</option><option value="listo">Listos para facturar</option></select>
+    <select id="cl-filtro"><option value="">Todos</option><option value="confirmar">Con algo por confirmar</option><option value="telefono">Teléfono por confirmar</option><option value="direccion">Dirección por revisar</option><option value="sintel">Sin teléfono</option><option value="falta">Les falta algún dato</option><option value="listo">Listos para facturar</option></select>
     <small id="cl-cuenta"></small>
     <div id="cl-lista"></div>
     <form id="cl-ficha" style="display:none">
@@ -352,10 +352,10 @@ function pintarClientes() {
   const lista = buscarClientes(clientes, $('cl-buscar').value).filter(c => {
     const falta = faltanCliente(c).length > 0;
     const duda = dudosos(c);
-    return { '': true, falta, confirmar: duda.length > 0, telefono: duda.includes('telefono'), sintel: !c.telefono, listo: !falta && !duda.length }[filtro];
+    return { '': true, falta, confirmar: duda.length > 0, telefono: duda.includes('telefono'), sintel: !c.telefono, direccion: direccionDudosa(c), listo: !falta && !duda.length }[filtro];
   });
   const cuantos = (f) => clientes.filter(f).length;
-  $('cl-cuenta').textContent = `${cuantos(c => !faltanCliente(c).length && !dudosos(c).length)} listos · ${cuantos(c => dudosos(c).length)} por confirmar · ${cuantos(c => !c.telefono)} sin teléfono`;
+  $('cl-cuenta').textContent = `${cuantos(c => !faltanCliente(c).length && !dudosos(c).length)} listos · ${cuantos(c => dudosos(c).length)} por confirmar · ${cuantos(c => !c.telefono)} sin teléfono · ${cuantos(direccionDudosa)} direcciones por revisar`;
   $('cl-total').textContent = `(${clientes.length})`;
   $('cl-lista').innerHTML = lista.slice(0, 20).map(c => {
     const duda = dudosos(c);
@@ -368,14 +368,23 @@ function pintarClientes() {
       return `<div class="cl-dato duda"><span>🟡 ${CAMPOS_CLIENTE[k]}: <strong>${esc(v)}</strong> <small>por confirmar</small></span>
         <button onclick="resolverDato(${c.id}, '${k}', true)">Confirmar</button><button class="sec" onclick="resolverDato(${c.id}, '${k}', false)">No es</button></div>`;
     }).join('');
+    const dir = {
+      ok: `<div class="cl-dato"><span>✅ Dirección comprobada</span></div>`,
+      sugerida: `<div class="cl-dato duda"><span>🟡 Dirección corregida: <strong>${esc(c.direccion_sugerida)}</strong></span>
+        <button onclick="resolverDireccion(${c.id}, true)">Usar</button><button class="sec" onclick="resolverDireccion(${c.id}, false)">Dejar la suya</button></div>`,
+      cp: `<div class="cl-dato duda"><span>🟡 Para esa calle el código postal oficial es <strong>${esc(c.direccion_sugerida)}</strong></span>
+        <button onclick="resolverDireccion(${c.id}, true)">Usar</button><button class="sec" onclick="resolverDireccion(${c.id}, false)">Dejar el suyo</button></div>`,
+      no_encontrada: `<div class="cl-dato duda"><span>⚠️ Dirección no encontrada en el registro oficial: pregúntale al cliente</span>
+        <button onclick="resolverDireccion(${c.id}, false)">Está bien</button></div>`,
+    }[c.direccion_revision] || '';
     return `<div style="border-bottom:1px solid #f5f5f4;padding:10px 0">
       <strong>${esc(c.nombre)} ${esc(c.apellidos)}</strong> <span class="tag ${listo ? 'pagado' : ''}">${listo ? 'listo' : completo ? 'por confirmar' : 'incompleto'}</span><br>
       <small>${esc(c.email)}<br>${esc([c.direccion, c.pais].filter(Boolean).join(', '))}
       ${c.nota ? `<br>${esc(c.nota)}` : ''}${faltan.length ? `<br>Falta: ${esc(faltan.join(', '))}` : ''}</small>
-      ${datos}
+      ${dir}${datos}
       <button onclick="usarCliente(${c.id})">Facturar</button>
       <button class="sec" onclick="abrirFicha(${c.id})">Editar</button>
-      ${listo ? '' : `<button class="sec" onclick="pedirDatos(${c.id})">Pedir datos</button>`}
+      ${listo && !direccionDudosa(c) ? '' : `<button class="sec" onclick="pedirDatos(${c.id})">Pedir datos</button>`}
     </div>`;
   }).join('') + `<small>${lista.length > 20 ? `Se ven 20 de ${lista.length}: escribe para afinar.` : lista.length ? '' : 'Ningún cliente coincide.'}</small>`;
 }
@@ -392,6 +401,19 @@ async function resolverDato(id, campo, bueno) {
   pintarClientes();
 }
 
+// Usar la corrección o quedarse con lo que puso el cliente
+async function resolverDireccion(id, usar) {
+  const c = clientes.find(x => x.id === id);
+  const cambio = { direccion_revision: 'ok', direccion_sugerida: '' };
+  if (usar && c.direccion_revision === 'cp') cambio.codigo_postal = c.direccion_sugerida;
+  else if (usar) cambio.direccion = c.direccion_sugerida;
+  const { error } = await sb.from('clientes').update(cambio).eq('id', id);
+  $('cl-msg').textContent = error ? 'No se pudo guardar.' : '';
+  if (error) return;
+  Object.assign(c, cambio);
+  pintarClientes();
+}
+
 // Rellena el pedido con la ficha y, si ya compró, con quien recibió la última vez
 function usarCliente(id) {
   const c = clientes.find(x => x.id === id);
@@ -399,7 +421,8 @@ function usarCliente(id) {
   $('wa-texto').value = textoPedido(c, p);
   $('wa-muni').value = municipios.find(x => x.nombre === p?.municipio && x.precio != null)?.id ?? '';
   reiniciar();
-  if (dudosos(c).length) $('wa-resumen').textContent = `⚠️ Por confirmar con el cliente antes de cobrar: ${dudosos(c).map(k => CAMPOS_CLIENTE[k].toLowerCase()).join(', ')}.`;
+  const avisos = [...(direccionDudosa(c) ? ['dirección'] : []), ...dudosos(c).map(k => CAMPOS_CLIENTE[k].toLowerCase())];
+  if (avisos.length) $('wa-resumen').textContent = `⚠️ Por confirmar con el cliente antes de cobrar: ${avisos.join(', ')}.`;
   $('wa-texto').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 function pedirDatos(id) {
@@ -427,6 +450,8 @@ $('cl-ficha').onsubmit = async (e) => {
   const malo = ['pais', 'fecha_nacimiento'].find(k => escrito[k] && !d[k]);
   if (malo) { $('cl-msg').textContent = `No se entiende: ${CAMPOS_CLIENTE[malo]}.`; return; }
   if (!/^\S+@\S+\.\S+$/.test(d.email) || !d.nombre) { $('cl-msg').textContent = 'Pon al menos el nombre y un correo válido.'; return; }
+  // Si cambia la dirección, la revisión anterior ya no vale
+  if (editando && ['direccion', 'ciudad', 'codigo_postal'].some(k => editando[k] !== d[k])) Object.assign(d, { direccion_revision: '', direccion_sugerida: '' });
   const { error } = editando
     ? await sb.from('clientes').update(d).eq('id', editando.id)
     : await sb.from('clientes').insert(d);
@@ -460,6 +485,7 @@ async function guardarDelPedido(f) {
   // Sigue por confirmar solo lo que se cobró con el mismo dato dudoso
   d.por_confirmar = antes ? dudosos(antes).filter(k => antes[k] === d[k]) : [];
   d.nota = antes?.nota ?? '';
+  if (antes && ['direccion', 'ciudad', 'codigo_postal'].some(k => antes[k] !== d[k])) Object.assign(d, { direccion_revision: '', direccion_sugerida: '' });
   await sb.from('clientes').upsert(d, { onConflict: 'email' });
 }
 
