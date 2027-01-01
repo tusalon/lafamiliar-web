@@ -60,6 +60,21 @@
     <button id="wa-crear" style="display:none">Crear enlace de pago</button>
     <button id="wa-enviar" style="display:none">Enviar enlace por WhatsApp</button>
   </div>
+  <details class="caja" id="cl-caja">
+    <summary>Clientes <small id="cl-total"></small></summary>
+    <input id="cl-buscar" type="search" placeholder="🔍 Nombre, apellido, correo o teléfono" autocomplete="off">
+    <select id="cl-filtro"><option value="">Todos</option><option value="falta">Les falta algún dato</option><option value="confirmar">Ciudad o código postal por confirmar</option><option value="listo">Listos para facturar</option></select>
+    <div id="cl-lista"></div>
+    <form id="cl-ficha" style="display:none">
+      <h3 style="margin-top:14px" id="cl-titulo"></h3>
+      <div id="cl-campos"></div>
+      <label style="display:block;margin-top:10px"><input type="checkbox" id="cl-confirmar" style="width:auto;margin:0 6px 0 0">Ciudad y código postal estimados, por confirmar</label>
+      <button>Guardar</button> <button type="button" class="sec" id="cl-cerrar">Cerrar</button>
+    </form>
+    <div><button id="cl-nuevo" class="sec">Añadir cliente</button> <button id="cl-importar" class="sec">Importar CSV</button></div>
+    <input id="cl-archivo" type="file" accept=".csv,text/csv" style="display:none">
+    <div id="cl-msg" aria-live="polite"></div>
+  </details>
   <details class="caja" id="co-caja">
     <summary>Combos y precios</summary>
     <div id="co-lista"></div>
@@ -94,6 +109,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
 <script src="pedido.js"></script>
+<script src="clientes.js"></script>
 <script>
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
@@ -114,7 +130,8 @@ async function cargar() {
   // Admin ve todo; vendedor solo lo suyo (la base de datos solo le devuelve sus pedidos)
   const [{ data: admin }, { data: vende }] = await Promise.all([sb.rpc('is_admin'), sb.rpc('puede_vender')]);
   if (!vende) { $('err').textContent = 'Tu cuenta no es de administrador ni de vendedor.'; return; }
-  $('co-caja').style.display = $('mu-caja').style.display = $('eu-caja').style.display = admin ? '' : 'none';
+  $('co-caja').style.display = $('mu-caja').style.display = $('eu-caja').style.display = $('cl-caja').style.display = admin ? '' : 'none';
+  if (admin) cargarClientes();
   const { data: ajustes } = await sb.from('ajustes').select('*');
   for (const a of ajustes || []) {
     const campo = a.clave === 'tasa_eurusd' ? $('eu-tasa') : $('eu-margen');
@@ -302,10 +319,118 @@ $('wa-crear').onclick = async () => {
   $('wa-resumen').textContent += `\n\n✅ ${data.reference} por ${importe}: ${data.url}`;
   $('wa-crear').style.display = 'none';
   $('wa-enviar').style.display = 'inline-block';
+  await guardarDelPedido(d);
   await cargar();
 };
 
 $('wa-enviar').onclick = () => wa(`Hola ${enlace.nombre}, este es tu enlace de pago de La Familiar (pedido ${enlace.ref}). Solo pones los datos de tu tarjeta:\n${enlace.url}\n\nAl pagar aceptas los términos de TropiPay.`, enlace.telefono);
+
+// ---------- Clientes ----------
+let clientes = [], editando = null;
+
+async function cargarClientes() {
+  const todos = [];
+  for (let desde = 0; ; desde += 1000) { // la base devuelve 1000 filas como mucho
+    const { data, error } = await sb.from('clientes').select('*').order('nombre').order('id').range(desde, desde + 999);
+    if (error) { $('cl-msg').textContent = 'No se pudieron cargar los clientes.'; return; }
+    todos.push(...data);
+    if (data.length < 1000) break;
+  }
+  clientes = todos;
+  pintarClientes();
+}
+
+function pintarClientes() {
+  const filtro = $('cl-filtro').value;
+  const lista = buscarClientes(clientes, $('cl-buscar').value).filter(c => {
+    const falta = faltanCliente(c).length > 0;
+    return !filtro || (filtro === 'falta' ? falta : filtro === 'confirmar' ? c.por_confirmar : !falta && !c.por_confirmar);
+  });
+  $('cl-total').textContent = `(${clientes.length})`;
+  $('cl-lista').innerHTML = lista.slice(0, 20).map(c => {
+    const faltan = faltanCliente(c).map(k => CAMPOS_CLIENTE[k].toLowerCase());
+    const listo = !faltan.length && !c.por_confirmar;
+    return `<div style="border-bottom:1px solid #f5f5f4;padding:10px 0">
+      <strong>${esc(c.nombre)} ${esc(c.apellidos)}</strong> <span class="tag ${listo ? 'pagado' : ''}">${listo ? 'listo' : faltan.length ? 'incompleto' : 'por confirmar'}</span><br>
+      <small>${esc([c.telefono, c.email].filter(Boolean).join(' · '))}<br>${esc([c.direccion, c.ciudad, c.codigo_postal, c.pais].filter(Boolean).join(', '))}
+      ${faltan.length ? `<br>Falta: ${esc(faltan.join(', '))}` : ''}${c.por_confirmar ? '<br>Ciudad o código postal por confirmar' : ''}</small><br>
+      <button onclick="usarCliente(${c.id})">Facturar</button>
+      <button class="sec" onclick="abrirFicha(${c.id})">Editar</button>
+      ${listo ? '' : `<button class="sec" onclick="pedirDatos(${c.id})">Pedir datos</button>`}
+    </div>`;
+  }).join('') + `<small>${lista.length > 20 ? `Se ven 20 de ${lista.length}: escribe para afinar.` : lista.length ? '' : 'Ningún cliente coincide.'}</small>`;
+}
+$('cl-buscar').oninput = $('cl-filtro').onchange = pintarClientes;
+
+// Rellena el pedido con la ficha y, si ya compró, con quien recibió la última vez
+function usarCliente(id) {
+  const c = clientes.find(x => x.id === id);
+  const p = anteriores.find(x => x.facturacion.email.trim().toLowerCase() === c.email);
+  $('wa-texto').value = textoPedido(c, p);
+  $('wa-muni').value = municipios.find(x => x.nombre === p?.municipio && x.precio != null)?.id ?? '';
+  reiniciar();
+  if (c.por_confirmar) $('wa-resumen').textContent = '⚠️ Ciudad o código postal estimados: confírmalos con el cliente antes de cobrar.';
+  $('wa-texto').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function pedirDatos(id) {
+  const c = clientes.find(x => x.id === id);
+  wa(mensajeConfirmar(c), digitos(c.telefono)); // sin teléfono, WhatsApp deja elegir el chat
+}
+
+function abrirFicha(id) {
+  editando = clientes.find(x => x.id === id) ?? null;
+  $('cl-titulo').textContent = editando ? 'Editar cliente' : 'Cliente nuevo';
+  $('cl-campos').innerHTML = Object.entries(CAMPOS_CLIENTE).map(([k, t]) =>
+    `<input id="cl-${k}" aria-label="${t}" placeholder="${t}" value="${esc(k === 'pais' ? PAISES[editando?.pais]?.[0] : editando?.[k])}">`).join('');
+  $('cl-confirmar').checked = !!editando?.por_confirmar;
+  $('cl-msg').textContent = '';
+  $('cl-ficha').style.display = 'block';
+  $('cl-ficha').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+$('cl-nuevo').onclick = () => abrirFicha();
+$('cl-cerrar').onclick = () => { $('cl-ficha').style.display = 'none'; };
+
+$('cl-ficha').onsubmit = async (e) => {
+  e.preventDefault();
+  const escrito = Object.fromEntries(Object.keys(CAMPOS_CLIENTE).map(k => [k, $('cl-' + k).value.trim()]));
+  const d = limpiarCliente({ ...escrito, por_confirmar: $('cl-confirmar').checked });
+  const malo = ['pais', 'fecha_nacimiento'].find(k => escrito[k] && !d[k]);
+  if (malo) { $('cl-msg').textContent = `No se entiende: ${CAMPOS_CLIENTE[malo]}.`; return; }
+  if (!/^\S+@\S+\.\S+$/.test(d.email) || !d.nombre) { $('cl-msg').textContent = 'Pon al menos el nombre y un correo válido.'; return; }
+  const { error } = editando
+    ? await sb.from('clientes').update(d).eq('id', editando.id)
+    : await sb.from('clientes').insert(d);
+  if (error) { $('cl-msg').textContent = error.code === '23505' ? 'Ya hay un cliente con ese correo.' : 'No se pudo guardar.'; return; }
+  $('cl-ficha').style.display = 'none';
+  $('cl-msg').textContent = '✅ Guardado.';
+  cargarClientes();
+};
+
+$('cl-importar').onclick = () => $('cl-archivo').click();
+$('cl-archivo').onchange = async () => {
+  const archivo = $('cl-archivo').files[0];
+  if (!archivo) return;
+  const nuevos = new Map(leerCSV(await archivo.text()).map(limpiarCliente).filter(c => /^\S+@\S+\.\S+$/.test(c.email)).map(c => [c.email, c]));
+  $('cl-archivo').value = '';
+  if (!nuevos.size) { $('cl-msg').textContent = 'Ese archivo no trae clientes con correo.'; return; }
+  const actuales = new Map(clientes.map(c => [c.email, c]));
+  const filas = [...nuevos.values()].map(c => fusionarCliente(actuales.get(c.email), c));
+  const ya = filas.filter(c => actuales.has(c.email)).length;
+  if (!confirm(`Añadir ${filas.length - ya} clientes nuevos y completar huecos en ${ya} que ya están. ¿Seguir?`)) return;
+  const { error } = await sb.from('clientes').upsert(filas, { onConflict: 'email' });
+  $('cl-msg').textContent = error ? 'No se pudo importar.' : `✅ ${filas.length - ya} añadidos y ${ya} revisados.`;
+  if (!error) cargarClientes();
+};
+
+// Cada pedido deja al día la ficha (un vendedor no tiene permiso y no pasa nada)
+async function guardarDelPedido(f) {
+  const d = limpiarCliente({ nombre: f.name, apellidos: f.lastName, email: f.email, telefono: f.phone, direccion: f.address,
+    ciudad: f.city, codigo_postal: f.postCode, pais: f.countryIso, fecha_nacimiento: f.dateOfBirth });
+  const antes = clientes.find(c => c.email === d.email);
+  // Sigue por confirmar solo si se cobró con la misma ciudad y código estimados
+  d.por_confirmar = !!antes?.por_confirmar && antes.ciudad === d.ciudad && antes.codigo_postal === d.codigo_postal;
+  await sb.from('clientes').upsert(d, { onConflict: 'email' });
+}
 
 sb.auth.getUser().then(({ data: { user } }) => { if (user) cargar(); });
 </script>

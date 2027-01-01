@@ -3,6 +3,7 @@ const PAISES = {
   US: ['estados unidos', 'usa', 'us', 'eeuu', 'ee uu', 'eu', 'united states'], ES: ['espana'], CA: ['canada'],
   MX: ['mexico'], IT: ['italia'], DE: ['alemania'], FR: ['francia'],
   GB: ['reino unido', 'inglaterra', 'uk'], UY: ['uruguay'], CL: ['chile'], BR: ['brasil'],
+  BE: ['belgica'], HU: ['hungria', 'hungary'], IE: ['irlanda', 'ireland'], SE: ['suecia', 'sweden'],
 };
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const MESES_EN = { jan: 1, apr: 4, aug: 8, dec: 12 };
@@ -16,6 +17,10 @@ const llano = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').to
 const digitos = (s) => s.replace(/\D/g, '');
 const esTelefono = (s) => /^\+?[\d\s().-]+$/.test(s) && digitos(s).length >= 7;
 const pais = (s) => Object.keys(PAISES).find(iso => PAISES[iso].includes(llano(s).replace(/\./g, ''))) || '';
+function telefonoLimpio(s, iso) {
+  const n = digitos(s);
+  return ['US', 'CA'].includes(iso) && n.length === 10 ? `+1${n}` : `+${n}`;
+}
 
 function cuestionario() {
   return [
@@ -90,10 +95,7 @@ function leerPagador(lineas) {
 
   d.countryIso = d.countryIso ? pais(d.countryIso) : 'US';
   d.dateOfBirth = leerFecha(d.dateOfBirth ?? '');
-  if (d.phone) {
-    const n = digitos(d.phone);
-    d.phone = ['US', 'CA'].includes(d.countryIso) && n.length === 10 ? `+1${n}` : `+${n}`;
-  }
+  if (d.phone) d.phone = telefonoLimpio(d.phone, d.countryIso);
   return d;
 }
 
@@ -139,4 +141,4 @@ function leerRespuesta(texto) {
   return { datos, faltan };
 }
 
-if (typeof module !== 'undefined') module.exports = { cuestionario, leerRespuesta, municipioEn };
+if (typeof module !== 'undefined') module.exports = { cuestionario, leerRespuesta, municipioEn, PAISES, llano, digitos, pais, leerFecha, telefonoLimpio };
