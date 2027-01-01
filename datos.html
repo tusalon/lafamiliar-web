@@ -172,7 +172,7 @@ $('direccion').oninput = () => {
     $('estado').textContent = 'Buscando…';
     const todas = await buscarDireccion(texto, $('pais').value);
     if (yo !== vuelta) return;
-    $('estado').textContent = todas.length ? 'Toca la tuya:' : 'No la encontramos. Complétala aquí:';
+    $('estado').textContent = todas.length > 4 ? 'Toca la tuya. Si no está, añade tu ciudad arriba:' : todas.length ? 'Toca la tuya:' : 'No la encontramos. Complétala aquí:';
     if (!todas.length) return conMano(true);
     const fila = (titulo, detalle, alTocar) => {
       const li = document.createElement('li'), b = document.createElement('button'), s = document.createElement('small');
