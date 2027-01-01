@@ -369,7 +369,7 @@ function pintarClientes() {
         <button onclick="resolverDato(${c.id}, '${k}', true)">Confirmar</button><button class="sec" onclick="resolverDato(${c.id}, '${k}', false)">No es</button></div>`;
     }).join('');
     const dir = {
-      ok: `<div class="cl-dato"><span>✅ Dirección comprobada</span></div>`,
+      ok: `<div class="cl-dato"><span>✅ La calle y el número existen en ese código postal</span></div>`,
       sugerida: `<div class="cl-dato duda"><span>🟡 Dirección corregida: <strong>${esc(c.direccion_sugerida)}</strong></span>
         <button onclick="resolverDireccion(${c.id}, true)">Usar</button><button class="sec" onclick="resolverDireccion(${c.id}, false)">Dejar la suya</button></div>`,
       cp: `<div class="cl-dato duda"><span>🟡 Para esa calle el código postal oficial es <strong>${esc(c.direccion_sugerida)}</strong></span>
