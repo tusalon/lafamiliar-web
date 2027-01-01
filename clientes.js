@@ -5,6 +5,9 @@ const CAMPOS_CLIENTE = {
   nombre: 'Nombre', apellidos: 'Apellidos', email: 'Correo', telefono: 'Teléfono', direccion: 'Dirección',
   ciudad: 'Ciudad', codigo_postal: 'Código postal', pais: 'País', fecha_nacimiento: 'Fecha de nacimiento',
 };
+// Datos que pueden quedar por confirmar con el cliente
+const CONFIRMABLES = ['telefono', 'ciudad', 'codigo_postal', 'fecha_nacimiento'];
+const dudosos = (c) => CONFIRMABLES.filter(k => c[k] && (c.por_confirmar || []).includes(k));
 const faltanCliente = (c) => Object.keys(CAMPOS_CLIENTE).filter(k => !c[k]);
 
 // Cada palabra debe salir en el nombre, los apellidos o el correo; si escribes números, busca en el teléfono
@@ -23,7 +26,9 @@ function limpiarCliente(c) {
   d.pais = PAISES[d.pais.toUpperCase()] ? d.pais.toUpperCase() : pais(d.pais);
   d.telefono = d.telefono ? telefonoLimpio(d.telefono, d.pais || 'US') : '';
   d.fecha_nacimiento = leerFecha(d.fecha_nacimiento);
-  d.por_confirmar = [true, 'true', 'si', '1'].includes(c.por_confirmar);
+  d.nota = String(c.nota ?? '').trim();
+  const marcas = Array.isArray(c.por_confirmar) ? c.por_confirmar : String(c.por_confirmar ?? '').replace(/^true$/, 'ciudad codigo_postal').split(/\s+/);
+  d.por_confirmar = dudosos({ ...d, por_confirmar: marcas });
   return d;
 }
 
@@ -31,8 +36,7 @@ function limpiarCliente(c) {
 function fusionarCliente(guardado, nuevo) {
   if (!guardado) return nuevo;
   const d = Object.fromEntries(Object.keys(CAMPOS_CLIENTE).map(k => [k, guardado[k] || nuevo[k]]));
-  const trajoEstimado = nuevo.por_confirmar && ['ciudad', 'codigo_postal'].some(k => !guardado[k] && nuevo[k]);
-  return { ...d, por_confirmar: guardado.por_confirmar || trajoEstimado };
+  return { ...d, nota: guardado.nota || nuevo.nota, por_confirmar: [...dudosos(guardado), ...dudosos(nuevo).filter(k => !guardado[k])] };
 }
 
 function leerCSV(texto) {
@@ -60,10 +64,13 @@ function textoPedido(c, p) {
     .concat('Recibe', [p?.beneficiario_nombre, p?.beneficiario_telefono, p?.beneficiario_direccion].filter(Boolean)).join('\n');
 }
 
-// Pregunta solo lo que falta o es estimado
+// Pregunta solo lo que falta o está por confirmar. Si el teléfono es dudoso, primero comprueba quién es, sin mandar sus datos
 function mensajeConfirmar(c) {
+  if (dudosos(c).includes('telefono')) {
+    return `Hola, te escribimos de La Familiar 🧡\n¿Hablamos con ${c.nombre} ${c.apellidos}`.trim() + '? Queremos dejar listos tus datos de facturación para tu próxima compra.';
+  }
   const faltan = faltanCliente(c).map(k => CAMPOS_CLIENTE[k]);
-  const estimados = c.por_confirmar ? [['Ciudad', c.ciudad], ['Código postal', c.codigo_postal]].filter(([, v]) => v) : [];
+  const estimados = dudosos(c).map(k => [CAMPOS_CLIENTE[k], k === 'fecha_nacimiento' ? c[k].split('-').reverse().join('/') : c[k]]);
   return [
     `Hola${c.nombre ? ' ' + c.nombre : ''}, te escribimos de La Familiar 🧡`,
     'Queremos dejar listos tus datos de facturación para que en tu próxima compra solo pongas la tarjeta.',
@@ -73,4 +80,4 @@ function mensajeConfirmar(c) {
   ].join('\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { faltanCliente, buscarClientes, limpiarCliente, fusionarCliente, leerCSV, textoPedido, mensajeConfirmar };
+if (typeof module !== 'undefined') module.exports = { dudosos, faltanCliente, buscarClientes, limpiarCliente, fusionarCliente, leerCSV, textoPedido, mensajeConfirmar };
