@@ -58,7 +58,7 @@
     <h1>Cómo va TropiPay</h1>
     <div id="tp-estado" aria-live="polite"><small>Comprobando…</small></div>
     <div id="tp-botones" style="display:none">
-      <button type="button" id="tp-probar">Probar dólares con mi tarjeta ($5)</button>
+      <button type="button" id="tp-probar">Probar dólares con mi tarjeta ($15)</button>
       <button type="button" class="sec" id="tp-descartar" style="display:none">No llegué a pagar: descartar la prueba</button>
       <button type="button" class="sec" id="tp-parar"></button>
       <button type="button" class="sec" onclick="window.open('https://t.me/tropipay_payments', '_blank')">Abrir el grupo de TropiPay</button>
@@ -564,7 +564,7 @@ $('tp-parar').onclick = async () => {
   $('tp-msg').textContent = error || !data.length ? 'No se pudo guardar.' : '';
   mirarCobros();
 };
-// Un cobro real de $5 con la tarjeta de quien prueba. El aviso de TropiPay lo marca pagado y el semáforo se pone verde
+// Un cobro real de $15 (TropiPay no acepta $12 ni menos) con la tarjeta de quien prueba. El aviso de TropiPay lo marca pagado y el semáforo se pone verde
 $('tp-probar').onclick = async () => {
   const pagina = window.open('', '_blank'); // se abre ya: después de esperar, el navegador la bloquearía
   $('tp-probar').disabled = true;
@@ -573,11 +573,11 @@ $('tp-probar').onclick = async () => {
   const c = clientes.find(x => x.email === user.email.toLowerCase());
   const facturacion = c ? { name: c.nombre, lastName: c.apellidos, email: c.email, phone: c.telefono, countryIso: c.pais, address: c.direccion, city: c.ciudad, postCode: c.codigo_postal, dateOfBirth: c.fecha_nacimiento }
     : { name: 'Prueba', lastName: '', email: user.email, phone: '' };
-  const { data, error } = await sb.functions.invoke('crear-cobro', { body: { prueba: true, para_cliente: true, acepta: true, moneda: 'USD', facturacion } });
+  const { data, error } = await sb.functions.invoke('crear-cobro', { body: { prueba: true, importe: 15, para_cliente: true, acepta: true, moneda: 'USD', facturacion } });
   $('tp-probar').disabled = false;
   if (error || !data?.url) { pagina?.close(); $('tp-msg').textContent = '❌ No se pudo crear la prueba. Inténtalo otra vez.'; mirarCobros(); return; }
   if (pagina) pagina.location = data.url;
-  $('tp-msg').innerHTML = `Paga los $5 en la pestaña que se abrió${pagina ? '' : ` (<a href="${esc(data.url)}" target="_blank" rel="noopener">ábrela aquí</a>)`}. Si en 5 minutos no consta el pago, los dólares quedan en rojo hasta la próxima prueba.`;
+  $('tp-msg').innerHTML = `Paga los $15 en la pestaña que se abrió${pagina ? '' : ` (<a href="${esc(data.url)}" target="_blank" rel="noopener">ábrela aquí</a>)`}. Si en 5 minutos no consta el pago, los dólares quedan en rojo hasta la próxima prueba.`;
   let veces = 0;
   const reloj = setInterval(async () => {
     await mirarCobros();
