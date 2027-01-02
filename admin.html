@@ -53,7 +53,7 @@
 <div id="panel" style="display:none">
   <div class="caja" id="np-caja">
     <h1>Nuevo pedido</h1>
-    <small>1. Busca a quien te escribió, por teléfono o por nombre. 2. Pon quién recibe y el combo. 3. Mándale su enlace: completa lo que falte y paga.</small>
+    <small>1. Escribe el nombre o el teléfono de quien te escribió y elígelo en la lista. 2. Pon quién recibe y el combo. 3. Mándale su enlace: completa lo que falte y paga.</small>
     <form id="np-buscar" style="display:flex;gap:8px;align-items:flex-end">
       <input id="np-q" type="search" aria-label="Teléfono o nombre del cliente" placeholder="Teléfono o nombre del cliente" autocomplete="off">
       <button style="white-space:nowrap">Buscar</button>
@@ -371,6 +371,7 @@ const enlaceDe = (s) => `${location.origin}/datos.html#${s.token}`;
 const mensajeEnlace = (s) => `Hola ${s.nombre} 🧡 Tu pedido de La Familiar:\n${s.combo_nombre} para ${s.beneficiario_nombre}${s.cobro != null ? `, ${dineroEn(s.cobro, s.moneda)}` : ''}\n\nPaga aquí con tu tarjeta (vale 3 días):\n${enlaceDe(s)}`;
 
 function cerrarPedido() {
+  clearTimeout(esperaBusca); turnoBusca++; // lo que venga de una búsqueda anterior ya no se pinta
   elegido = null;
   destinatarios = []; destinatario = null;
   $('np-dest').innerHTML = '';
@@ -381,22 +382,43 @@ function cerrarPedido() {
 }
 $('np-cancelar').onclick = () => { cerrarPedido(); $('np-q').value = ''; };
 
+// Lo mínimo para buscar: 3 letras del nombre u 8 números del teléfono
+const seBusca = (q) => /[a-záéíóúüñ]/i.test(q) ? q.length >= 3 : digitos(q).length >= 8;
+let esperaBusca, turnoBusca = 0;
+// Posibles clientes mientras se escribe. No toca el pedido que esté a medias: eso solo pasa al elegir
+$('np-q').oninput = () => {
+  clearTimeout(esperaBusca);
+  const turno = ++turnoBusca, q = $('np-q').value.trim();
+  if (!seBusca(q)) { $('np-hallados').innerHTML = ''; return; }
+  esperaBusca = setTimeout(async () => {
+    const { data, error } = await sb.rpc('buscar_cliente', { p: q });
+    if (turno !== turnoBusca) return;
+    if (error) { $('np-hallados').innerHTML = ''; return; }
+    pintarHallados(data);
+  }, 250);
+};
+
 $('np-buscar').onsubmit = async (e) => {
   e.preventDefault();
   cerrarPedido();
-  const q = $('np-q').value.trim(), esNombre = /[a-záéíóúüñ]/i.test(q);
-  if (esNombre ? q.length < 3 : digitos(q).length < 8) { $('np-msg').textContent = 'Escribe el teléfono completo, o al menos 3 letras del nombre.'; return; }
+  const q = $('np-q').value.trim(), turno = turnoBusca;
+  if (!seBusca(q)) { $('np-msg').textContent = 'Escribe el teléfono completo, o al menos 3 letras del nombre.'; return; }
   const { data, error } = await sb.rpc('buscar_cliente', { p: q });
+  if (turno !== turnoBusca) return;
   if (error) { $('np-msg').textContent = 'No se pudo buscar. Inténtalo otra vez.'; return; }
-  hallados = data;
   if (!data.length) { elegirCliente(null); return; }
-  $('np-hallados').innerHTML = (data.length === 10 ? '<small>Hay más: escribe también el apellido para afinar.</small>' : '') + data.map((c, i) => {
+  pintarHallados(data);
+};
+
+function pintarHallados(data) {
+  hallados = data;
+  $('np-hallados').innerHTML = (data.length ? '' : '<small>Nadie con esos datos todavía.</small><br>') + (data.length === 10 ? '<small>Hay más: escribe también el apellido para afinar.</small>' : '') + data.map((c, i) => {
     const dudaTel = c.dudosos.includes('telefono');
     return `<div class="cl-dato ${dudaTel ? 'duda' : ''}"><span><strong>${esc(nombreDe(c))}</strong> <small>${c.telefono ? esc(c.telefono) : 'sin teléfono'}</small><br><small>${dudaTel ? 'Teléfono sin confirmar: comprueba que es esta persona antes de elegirla'
       : c.faltan.length || c.dudosos.length ? 'Le pediremos lo que falta en el enlace' : 'Ficha completa: solo tendrá que pagar'}${c.beneficiario_nombre ? `<br>Último envío: ${esc(c.beneficiario_nombre)}` : ''}</small></span>
       <button type="button" onclick="elegirCliente(hallados[${i}])">${dudaTel ? 'Sí, es esta persona' : 'Elegir'}</button></div>`;
-  }).join('') + '<button type="button" class="sec" onclick="elegirCliente(null)">No es ninguno: cliente nuevo</button>';
-};
+  }).join('') + `<button type="button" class="sec" onclick="elegirCliente(null)">${data.length ? 'No es ninguno: cliente nuevo' : 'Cliente nuevo'}</button>`;
+}
 
 // ---------- Destinatarios guardados del cliente ----------
 let destinatarios = [], destinatario = null;
