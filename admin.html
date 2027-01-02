@@ -579,10 +579,17 @@ $('tp-probar').onclick = async () => {
   $('tp-probar').disabled = true;
   $('tp-msg').textContent = 'Preparando la prueba…';
   const { data: { user } } = await sb.auth.getUser();
-  const c = clientes.find(x => x.email === user.email.toLowerCase());
+  // La ficha de quien prueba. Si tiene varias con el mismo teléfono, la completa: con un dato menos TropiPay no rellena nada
+  const tel10 = (x) => digitos(x.telefono).slice(-10), propia = clientes.find(x => x.email === user.email.toLowerCase());
+  const c = clientes.filter(x => x === propia || (propia && tel10(propia).length === 10 && tel10(x) === tel10(propia))).sort((a, b) => faltanCliente(a).length - faltanCliente(b).length)[0];
+  const { data: suyos } = c ? await sb.rpc('destinatarios_de', { p_cliente: c.id }) : {};
+  const d = suyos?.[0];
+  // Solo queda viva la última prueba: las anteriores sin pagar se cancelan y su página se cierra
+  await sb.from('orders').update({ status: 'cancelado' }).eq('combo_nombre', PRUEBA).eq('status', 'pendiente');
   const facturacion = c ? { name: c.nombre, lastName: c.apellidos, email: c.email, phone: c.telefono, countryIso: c.pais, address: c.direccion, city: c.ciudad, postCode: c.codigo_postal, dateOfBirth: c.fecha_nacimiento }
     : { name: 'Prueba', lastName: '', email: user.email, phone: '' };
-  const { data, error } = await sb.functions.invoke('crear-cobro', { body: { prueba: true, importe: 15, para_cliente: true, acepta: true, moneda: 'USD', facturacion } });
+  const { data, error } = await sb.functions.invoke('crear-cobro', { body: { prueba: true, importe: 15, para_cliente: true, acepta: true, moneda: 'USD', facturacion,
+    beneficiario_nombre: d?.nombre, beneficiario_telefono: d?.telefono, beneficiario_direccion: d && [d.direccion, d.municipio].filter(Boolean).join(', ') } });
   $('tp-probar').disabled = false;
   if (error || !data?.url) { pagina?.close(); $('tp-msg').textContent = '❌ No se pudo crear la prueba. Inténtalo otra vez.'; mirarCobros(); return; }
   if (pagina) pagina.location = data.url;
