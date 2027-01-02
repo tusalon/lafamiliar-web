@@ -64,6 +64,7 @@
       <div id="np-nuevo"><input id="np-nombre" aria-label="Nombre" placeholder="Nombre del cliente"><input id="np-apellidos" aria-label="Apellidos" placeholder="Apellidos del cliente"></div>
       <input id="np-tel" type="tel" aria-label="Teléfono del cliente" placeholder="Su teléfono de WhatsApp, ej. +1 305 555 0100">
       <h3 style="margin-top:14px">Quién recibe en Cuba</h3>
+      <div id="np-dest"></div>
       <input id="np-bnombre" aria-label="Nombre de quien recibe" placeholder="Nombre de quien recibe">
       <input id="np-btel" type="tel" aria-label="Teléfono en Cuba" placeholder="Teléfono en Cuba">
       <input id="np-bdir" aria-label="Dirección en Cuba" placeholder="Dirección en Cuba">
@@ -371,6 +372,8 @@ const mensajeEnlace = (s) => `Hola ${s.nombre} 🧡 Tu pedido de La Familiar:\n$
 
 function cerrarPedido() {
   elegido = null;
+  destinatarios = []; destinatario = null;
+  $('np-dest').innerHTML = '';
   $('np-form').reset();
   pintarLineas([]);
   $('np-form').style.display = $('np-listo').style.display = 'none';
@@ -395,6 +398,40 @@ $('np-buscar').onsubmit = async (e) => {
   }).join('') + '<button type="button" class="sec" onclick="elegirCliente(null)">No es ninguno: cliente nuevo</button>';
 };
 
+// ---------- Destinatarios guardados del cliente ----------
+let destinatarios = [], destinatario = null;
+function pintarDestinatarios() {
+  $('np-dest').innerHTML = !destinatarios.length ? '' : destinatarios.map(d => {
+    const si = destinatario?.id === d.id;
+    return `<div class="cl-dato ${si ? 'duda' : ''}"><span><strong>${si ? '✔ ' : ''}${esc(d.nombre)}</strong><br><small>${esc([d.telefono, d.direccion, d.municipio].filter(Boolean).join(' · '))}</small></span>
+      ${si ? '' : `<button type="button" onclick="elegirDestinatario(${d.id})">Elegir</button>`}<button type="button" class="sec" aria-label="Quitar a ${esc(d.nombre)} de la lista" title="Quitar de la lista" onclick="quitarDestinatario(${d.id})">✕</button></div>`;
+  }).join('') + (destinatario ? '<button type="button" class="sec" onclick="elegirDestinatario(null)">+ Otra persona</button>' : '');
+}
+function elegirDestinatario(id) {
+  destinatario = destinatarios.find(d => d.id === id) ?? null;
+  $('np-bnombre').value = destinatario?.nombre ?? ''; $('np-btel').value = destinatario?.telefono ?? ''; $('np-bdir').value = destinatario?.direccion ?? '';
+  $('np-muni').value = municipios.find(m => m.nombre === destinatario?.municipio && m.precio != null)?.id ?? '';
+  pintarDestinatarios();
+  sumarPedido();
+  if (!destinatario) $('np-bnombre').focus();
+}
+async function cargarDestinatarios(c) {
+  const { data, error } = await sb.rpc('destinatarios_de', { p_cliente: c.id });
+  // Si mientras tanto se cambió de cliente o se empezó a escribir, no se toca nada
+  if (error || elegido !== c) return;
+  destinatarios = data;
+  if (data.length && !$('np-bnombre').value.trim()) { const foco = document.activeElement; elegirDestinatario(data[0].id); foco?.focus(); }
+  else pintarDestinatarios();
+}
+async function quitarDestinatario(id) {
+  const d = destinatarios.find(x => x.id === id);
+  if (!confirm(`¿Quitar a ${d.nombre} de la lista de este cliente?`)) return;
+  const { error } = await sb.rpc('quitar_destinatario', { p_id: id });
+  if (error) { $('np-msg').textContent = 'No se pudo quitar.'; return; }
+  destinatarios = destinatarios.filter(x => x.id !== id);
+  if (destinatario?.id === id) elegirDestinatario(null); else pintarDestinatarios();
+}
+
 function elegirCliente(c) {
   cerrarPedido();
   elegido = c;
@@ -407,8 +444,7 @@ function elegirCliente(c) {
   if (!c && /[a-záéíóúüñ]/i.test(q)) { const [n, ...a] = q.split(/\s+/); $('np-nombre').value = n; $('np-apellidos').value = a.join(' '); }
   $('np-quien').textContent = c ? `👤 ${nombreDe(c)}` : '🆕 Cliente nuevo: pon su nombre y apellidos. Lo demás lo completa él en el enlace.';
   if (c) {
-    $('np-bnombre').value = c.beneficiario_nombre || ''; $('np-btel').value = c.beneficiario_telefono || ''; $('np-bdir').value = c.beneficiario_direccion || '';
-    $('np-muni').value = municipios.find(m => m.nombre === c.municipio && m.precio != null)?.id ?? '';
+    cargarDestinatarios(c);
     if (!c.telefono) $('np-msg').textContent = 'Su ficha no tiene teléfono: pon el número desde el que te escribe.';
   }
   $(!c ? 'np-nombre' : c.telefono ? 'np-bnombre' : 'np-tel').focus();
@@ -451,7 +487,7 @@ $('np-form').onsubmit = async (e) => {
   const duda = elegido && (!elegido.telefono || elegido.dudosos.includes('telefono'));
   if (duda && !confirm(`¿Seguro que el ${conTel ? v('tel') : elegido.telefono} es de ${nombreDe(elegido)}? El enlace le mostrará la dirección que tenemos.`)) return;
   $('np-crear').disabled = true;
-  const { data, error } = await sb.rpc('crear_solicitud', { p: { cliente_id: elegido?.id ?? null, identidad: !!duda, telefono: conTel ? telefonoLimpio(v('tel'), v('tel').startsWith('+') ? '' : 'US') : '',
+  const { data, error } = await sb.rpc('crear_solicitud', { p: { cliente_id: elegido?.id ?? null, destinatario_id: destinatario?.id ?? null, identidad: !!duda, telefono: conTel ? telefonoLimpio(v('tel'), v('tel').startsWith('+') ? '' : 'US') : '',
     nombre: v('nombre'), apellidos: v('apellidos'), beneficiario_nombre: v('bnombre'), beneficiario_telefono: v('btel'), beneficiario_direccion: v('bdir'),
     municipio_id: v('muni'), combos: lineas.map(l => ({ id: Number(l.id), cantidad: Number(l.cantidad) })), moneda: v('moneda') } });
   $('np-crear').disabled = false;
@@ -495,7 +531,7 @@ let clientes = [], editando = null;
 async function cargarClientes() {
   const todos = [];
   for (let desde = 0; ; desde += 1000) { // la base devuelve 1000 filas como mucho
-    const { data, error } = await sb.from('clientes').select('*').order('nombre').order('id').range(desde, desde + 999);
+    const { data, error } = await sb.from('clientes').select('*, destinatarios(nombre, oculto, ultimo_envio)').order('nombre').order('id').range(desde, desde + 999);
     if (error) { $('cl-msg').textContent = 'No se pudieron cargar los clientes.'; return; }
     todos.push(...data);
     if (data.length < 1000) break;
@@ -504,6 +540,10 @@ async function cargarClientes() {
   pintarClientes();
 }
 
+const enviaA = (c) => {
+  const d = (c.destinatarios || []).filter(x => !x.oculto).sort((a, b) => a.ultimo_envio < b.ultimo_envio ? 1 : -1);
+  return d.length ? `<br>📦 Envía a: ${esc(d.map(x => x.nombre).join(', '))}` : '';
+};
 function pintarClientes() {
   const filtro = $('cl-filtro').value;
   const lista = buscarClientes(clientes, $('cl-buscar').value).filter(c => {
@@ -537,7 +577,7 @@ function pintarClientes() {
     return `<div style="border-bottom:1px solid #f5f5f4;padding:10px 0">
       <strong>${esc(c.nombre)} ${esc(c.apellidos)}</strong> <span class="tag ${listo ? 'pagado' : ''}">${listo ? 'listo' : completo ? 'por confirmar' : 'incompleto'}</span><br>
       <small>${esc(c.email)}<br>${esc([c.direccion, c.pais].filter(Boolean).join(', '))}
-      ${c.nota ? `<br>${esc(c.nota)}` : ''}${faltan.length ? `<br>Falta: ${esc(faltan.join(', '))}` : ''}</small>
+      ${c.nota ? `<br>${esc(c.nota)}` : ''}${enviaA(c)}${faltan.length ? `<br>Falta: ${esc(faltan.join(', '))}` : ''}</small>
       ${dir}${datos}
       <button onclick="usarCliente(${c.id})">Facturar</button>
       <button class="sec" onclick="abrirFicha(${c.id})">Editar</button>
@@ -571,13 +611,11 @@ async function resolverDireccion(id, usar) {
   pintarClientes();
 }
 
-// Abre el pedido nuevo con esta ficha y, si ya compró, con quien recibió la última vez
+// Abre el pedido nuevo con esta ficha
 function usarCliente(id) {
   const c = clientes.find(x => x.id === id);
-  const p = anteriores.find(x => x.facturacion.email.trim().toLowerCase() === c.email);
   $('np-q').value = c.telefono || nombreDe(c);
-  elegirCliente({ ...c, dudosos: dudosos(c).concat(direccionDudosa(c) ? 'direccion' : []), ...(p ? { beneficiario_nombre: p.beneficiario_nombre,
-    beneficiario_telefono: p.beneficiario_telefono, beneficiario_direccion: p.beneficiario_direccion, municipio: p.municipio } : {}) });
+  elegirCliente({ ...c, dudosos: dudosos(c).concat(direccionDudosa(c) ? 'direccion' : []) });
   $('np-caja').scrollIntoView({ behavior: 'smooth' });
 }
 function pedirDatos(id) {
