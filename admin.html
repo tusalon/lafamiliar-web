@@ -57,8 +57,13 @@
   <div class="caja" id="tp-caja">
     <h1>Cómo va TropiPay</h1>
     <div id="tp-estado" aria-live="polite"><small>Comprobando…</small></div>
-    <button type="button" class="sec" id="tp-parar" style="display:none"></button>
-    <div id="tp-msg" aria-live="polite"></div>
+    <div id="tp-botones" style="display:none">
+      <button type="button" id="tp-probar">Probar dólares con mi tarjeta ($5)</button>
+      <button type="button" class="sec" id="tp-descartar" style="display:none">No llegué a pagar: descartar la prueba</button>
+      <button type="button" class="sec" id="tp-parar"></button>
+      <button type="button" class="sec" onclick="window.open('https://t.me/tropipay_payments', '_blank')">Abrir el grupo de TropiPay</button>
+    </div>
+    <div id="tp-msg" aria-live="polite" style="margin-top:8px;font-size:.9rem;overflow-wrap:anywhere"></div>
   </div>
   <div class="caja" id="np-caja">
     <h1>Nuevo pedido</h1>
@@ -213,7 +218,7 @@ async function cargar() {
   pintarLineas(leerLineas());
   cargarEnlaces();
   // Clientes que ya pidieron por WhatsApp: el pedido más reciente de cada correo
-  anteriores = [...new Map(o.data.filter(p => p.facturacion?.email).reverse().map(p => [p.facturacion.email, p])).values()];
+  anteriores = [...new Map(o.data.filter(p => p.facturacion?.email && p.combo_nombre !== PRUEBA).reverse().map(p => [p.facturacion.email, p])).values()];
   $('wa-anteriores').innerHTML = anteriores.map(p => `<option value="${esc(etiqueta(p))}">`).join('');
   const perfiles = new Map(pr.data.map(x => [x.id, x]));
   const pedidos = o.data.map(p => ({ ...p, profiles: perfiles.get(p.user_id) }));
@@ -524,23 +529,26 @@ function avisarMoneda() {
 for (const id of ['np-moneda', 'wa-moneda']) $(id).addEventListener('change', avisarMoneda);
 async function mirarCobros() {
   const [o, a] = await Promise.all([
-    sb.from('orders').select('id,user_id,currency,status,created_at,paid_at,facturacion').order('created_at', { ascending: false }).limit(300),
+    sb.from('orders').select('id,user_id,currency,status,created_at,paid_at,combo_nombre,facturacion').order('created_at', { ascending: false }).limit(300),
     sb.from('ajustes').select('*').eq('clave', 'usd_parado'),
   ]);
   if (o.error || a.error) { $('tp-estado').innerHTML = '<small>No se pudo comprobar. Se intentará otra vez en unos minutos.</small>'; return; }
   const antes = usdParado(), primera = !cobros;
-  parado = a.data[0]?.valor ?? '';
   cobros = { USD: estadoCobro(o.data, 'USD'), EUR: estadoCobro(o.data, 'EUR') };
-  const dia = (t) => new Date(t).toLocaleString('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const marca = a.data[0]?.valor ?? '';
+  parado = Number(marca) > (cobros.USD.ultimo ?? 0) ? marca : ''; // un pago posterior en dólares quita la marca
+  const dia = (t) => new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short' }), hora = (t) => new Date(t).toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' });
   const fila = (nombre, c, mano) => {
     const color = mano ? 'rojo' : c.color, n = `${c.personas} ${c.personas === 1 ? 'persona' : 'personas'} sin pagar`;
-    const ult = c.ultimo ? `Último pago: ${dia(c.ultimo)}.` : 'Aún no hay pagos.';
+    const pr = !c.prueba ? '' : c.prueba.fallo ? ` La prueba de las ${hora(c.prueba.t)} del ${dia(c.prueba.t)} no pasó.` : ` Prueba en marcha desde las ${hora(c.prueba.t)}.`;
+    const ult = c.ultimo ? `Último pago: ${dia(c.ultimo)}, ${hora(c.ultimo)}.` : 'Aún no hay pagos.';
     return `<div class="tp-fila ${color}"><strong>${{ rojo: '🔴', amarillo: '🟡', verde: '🟢', gris: '⚪' }[color]} ${nombre}: ${{ rojo: mano ? 'marcados como parados' : 'parecen parados', amarillo: 'atento', verde: 'funcionan', gris: 'sin datos recientes' }[color]}</strong><br>
-      <small>${mano ? `Marcado a mano el ${esc(dia(Number(parado)))}. ` : ''}${ult}${c.personas ? ` Desde entonces, ${n}.` : ''}</small></div>`;
+      <small>${mano ? `Marcado a mano el ${dia(Number(parado))}. ` : ''}${ult}${c.personas ? ` Desde entonces, ${n}.` : ''}${pr}</small></div>`;
   };
   $('tp-estado').innerHTML = fila('Dólares', cobros.USD, !!parado) + fila('Euros', cobros.EUR, false)
-    + (usdParado() ? `<small style="display:block;margin-top:8px">Mientras tanto, el panel cobra en euros si no eliges otra cosa. ${parado ? 'Cuando vuelvan los dólares, quita la marca.' : 'Para saber si volvieron, haz tú un pedido pequeño en dólares: si se paga, esto se pone en verde solo.'}</small>` : '');
-  $('tp-parar').style.display = esAdmin ? '' : 'none';
+    + (usdParado() ? `<small style="display:block;margin-top:8px">Mientras tanto, el panel cobra en euros si no eliges otra cosa. ${parado ? 'La marca se quita sola cuando entre un pago en dólares. ' : ''}${'Para saber si volvieron, haz la prueba con tu tarjeta: si se paga, esto se pone en verde solo.'}</small>` : '');
+  $('tp-botones').style.display = esAdmin ? '' : 'none';
+  $('tp-descartar').style.display = cobros.USD.prueba ? '' : 'none';
   $('tp-parar').textContent = parado ? 'Quitar la marca: volver a automático' : 'Marcar los dólares como parados';
   // No se cambia la moneda de un pedido que ya se está rellenando: ahí solo sale el aviso
   if (primera || antes !== usdParado()) {
@@ -555,6 +563,35 @@ $('tp-parar').onclick = async () => {
   $('tp-parar').disabled = false;
   $('tp-msg').textContent = error || !data.length ? 'No se pudo guardar.' : '';
   mirarCobros();
+};
+// Un cobro real de $5 con la tarjeta de quien prueba. El aviso de TropiPay lo marca pagado y el semáforo se pone verde
+$('tp-probar').onclick = async () => {
+  const pagina = window.open('', '_blank'); // se abre ya: después de esperar, el navegador la bloquearía
+  $('tp-probar').disabled = true;
+  $('tp-msg').textContent = 'Preparando la prueba…';
+  const { data: { user } } = await sb.auth.getUser();
+  const c = clientes.find(x => x.email === user.email.toLowerCase());
+  const facturacion = c ? { name: c.nombre, lastName: c.apellidos, email: c.email, phone: c.telefono, countryIso: c.pais, address: c.direccion, city: c.ciudad, postCode: c.codigo_postal, dateOfBirth: c.fecha_nacimiento }
+    : { name: 'Prueba', lastName: '', email: user.email, phone: '' };
+  const { data, error } = await sb.functions.invoke('crear-cobro', { body: { prueba: true, para_cliente: true, acepta: true, moneda: 'USD', facturacion } });
+  $('tp-probar').disabled = false;
+  if (error || !data?.url) { pagina?.close(); $('tp-msg').textContent = '❌ No se pudo crear la prueba. Inténtalo otra vez.'; mirarCobros(); return; }
+  if (pagina) pagina.location = data.url;
+  $('tp-msg').innerHTML = `Paga los $5 en la pestaña que se abrió${pagina ? '' : ` (<a href="${esc(data.url)}" target="_blank" rel="noopener">ábrela aquí</a>)`}. Si en 5 minutos no consta el pago, los dólares quedan en rojo hasta la próxima prueba.`;
+  let veces = 0;
+  const reloj = setInterval(async () => {
+    await mirarCobros();
+    if (cobros.USD.prueba && ++veces < 20) return;
+    clearInterval(reloj);
+    $('tp-msg').textContent = cobros.USD.prueba ? '🔴 La prueba no pasó. Sigue cobrando en euros.' : cobros.USD.color === 'verde' ? '✅ La prueba pasó: los dólares funcionan.' : '';
+    cargar();
+  }, 2e4);
+  mirarCobros();
+};
+$('tp-descartar').onclick = async () => {
+  const { error } = await sb.from('orders').update({ status: 'cancelado' }).eq('id', cobros.USD.prueba.id).eq('status', 'pendiente');
+  $('tp-msg').textContent = error ? 'No se pudo descartar.' : 'Prueba descartada.';
+  cargar();
 };
 setInterval(() => { if (!document.hidden && $('panel').style.display === 'block') mirarCobros(); }, 3 * 6e4);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('panel').style.display === 'block') mirarCobros(); });
