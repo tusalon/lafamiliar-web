@@ -39,6 +39,9 @@
   .cl-ok { display:block; font-size:.85rem; color:#78716c; margin-top:4px; }
   .caja .cl-ok input { width:auto; margin:0 6px 0 0; }
   .caja button.sec { background:#f5f5f4; color:#292524; }
+  .tp-aviso { color:#991b1b; font-size:.9rem; margin-top:6px; }
+  .tp-fila { padding:8px 10px; margin-top:8px; border-radius:8px; background:#fafaf9; font-size:.95rem; }
+  .tp-fila.rojo { background:#fee2e2; } .tp-fila.amarillo { background:#fef3c7; } .tp-fila.verde { background:#dcfce7; }
   #wa-resumen { white-space:pre-wrap; font-size:.9rem; margin-top:8px; overflow-wrap:anywhere; }
 </style>
 </head>
@@ -51,6 +54,12 @@
   <p id="err" style="color:#b91c1c;font-size:.85rem;margin-top:8px"></p>
 </div>
 <div id="panel" style="display:none">
+  <div class="caja" id="tp-caja">
+    <h1>Cómo va TropiPay</h1>
+    <div id="tp-estado" aria-live="polite"><small>Comprobando…</small></div>
+    <button type="button" class="sec" id="tp-parar" style="display:none"></button>
+    <div id="tp-msg" aria-live="polite"></div>
+  </div>
   <div class="caja" id="np-caja">
     <h1>Nuevo pedido</h1>
     <small>1. Escribe el nombre o el teléfono de quien te escribió y elígelo en la lista. 2. Pon quién recibe y el combo. 3. Mándale su enlace: completa lo que falte y paga.</small>
@@ -73,6 +82,7 @@
       <div id="np-combos"></div>
       <button type="button" class="sec" id="np-mas">+ Añadir otro combo</button>
       <select id="np-moneda" aria-label="Moneda"><option value="USD">Cobrar en dólares ($)</option><option value="EUR">Cobrar en euros (€)</option></select>
+      <p class="tp-aviso" data-moneda="np-moneda" role="alert"></p>
       <p id="np-total" style="font-weight:700;margin-top:10px;min-height:1.5em"></p>
       <button id="np-crear">Crear enlace</button> <button type="button" class="sec" id="np-cancelar">Cancelar</button>
     </form>
@@ -91,6 +101,7 @@
     <select id="wa-combo"></select>
     <select id="wa-muni"></select>
     <select id="wa-moneda"><option value="USD">Cobrar en dólares ($)</option><option value="EUR">Cobrar en euros (€)</option></select>
+    <p class="tp-aviso" data-moneda="wa-moneda" role="alert"></p>
     <button id="wa-revisar">Revisar datos</button>
     <div id="wa-resumen" aria-live="polite"></div>
     <button id="wa-crear" style="display:none">Crear enlace de pago</button>
@@ -146,6 +157,7 @@
 <script src="config.js"></script>
 <script src="pedido.js"></script>
 <script src="clientes.js"></script>
+<script src="cobros.js"></script>
 <script>
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (id) => document.getElementById(id);
@@ -170,9 +182,11 @@ async function cargar() {
   if (admin) cargarClientes();
   const { data: ajustes } = await sb.from('ajustes').select('*');
   for (const a of ajustes || []) {
-    const campo = a.clave === 'tasa_eurusd' ? $('eu-tasa') : $('eu-margen');
-    campo.value = a.valor ?? '';
+    const campo = { tasa_eurusd: $('eu-tasa'), margen_eur: $('eu-margen') }[a.clave];
+    if (campo) campo.value = a.valor ?? '';
   }
+  esAdmin = !!admin;
+  mirarCobros();
   const [o, pr, co, mu] = await Promise.all([
     sb.from('orders').select('*').order('created_at', { ascending: false }),
     sb.from('profiles').select('*'),
@@ -376,6 +390,7 @@ function cerrarPedido() {
   destinatarios = []; destinatario = null;
   $('np-dest').innerHTML = '';
   $('np-form').reset();
+  ponerMoneda('np-moneda');
   pintarLineas([]);
   $('np-form').style.display = $('np-listo').style.display = 'none';
   $('np-hallados').innerHTML = $('np-msg').textContent = $('np-total').textContent = '';
@@ -493,6 +508,56 @@ function sumarPedido() {
   $('np-total').textContent = suma && m ? `Total: ${dinero(suma + Number(m.precio))} (combos ${dinero(suma)} + domicilio ${dinero(m.precio)})${$('np-moneda').value === 'EUR' ? '. Se cobra en euros al cambio del día' : ''}` : '';
 }
 $('np-combos').oninput = $('np-muni').onchange = $('np-moneda').onchange = sumarPedido;
+
+// ---------- Cómo va TropiPay ----------
+// Dos fuentes: los pedidos (cobros.js) y la marca a mano, por si se sabe antes por Telegram o por una prueba
+let esAdmin = false, cobros = null, parado = '';
+const usdParado = () => !!parado || cobros?.USD.color === 'rojo';
+function ponerMoneda(id) { $(id).value = usdParado() ? 'EUR' : 'USD'; avisarMoneda(); }
+function avisarMoneda() {
+  document.querySelectorAll('.tp-aviso').forEach(a => {
+    const m = $(a.dataset.moneda).value;
+    a.textContent = m === 'USD' && usdParado() ? '⚠️ Los cobros en dólares parecen parados. Mejor cobra en euros.'
+      : m === 'EUR' && cobros?.EUR.color === 'rojo' ? '⚠️ Varias personas seguidas no han podido pagar en euros.' : '';
+  });
+}
+for (const id of ['np-moneda', 'wa-moneda']) $(id).addEventListener('change', avisarMoneda);
+async function mirarCobros() {
+  const [o, a] = await Promise.all([
+    sb.from('orders').select('id,user_id,currency,status,created_at,paid_at,facturacion').order('created_at', { ascending: false }).limit(300),
+    sb.from('ajustes').select('*').eq('clave', 'usd_parado'),
+  ]);
+  if (o.error || a.error) { $('tp-estado').innerHTML = '<small>No se pudo comprobar. Se intentará otra vez en unos minutos.</small>'; return; }
+  const antes = usdParado(), primera = !cobros;
+  parado = a.data[0]?.valor ?? '';
+  cobros = { USD: estadoCobro(o.data, 'USD'), EUR: estadoCobro(o.data, 'EUR') };
+  const dia = (t) => new Date(t).toLocaleString('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const fila = (nombre, c, mano) => {
+    const color = mano ? 'rojo' : c.color, n = `${c.personas} ${c.personas === 1 ? 'persona' : 'personas'} sin pagar`;
+    const ult = c.ultimo ? `Último pago: ${dia(c.ultimo)}.` : 'Aún no hay pagos.';
+    return `<div class="tp-fila ${color}"><strong>${{ rojo: '🔴', amarillo: '🟡', verde: '🟢', gris: '⚪' }[color]} ${nombre}: ${{ rojo: mano ? 'marcados como parados' : 'parecen parados', amarillo: 'atento', verde: 'funcionan', gris: 'sin datos recientes' }[color]}</strong><br>
+      <small>${mano ? `Marcado a mano el ${esc(dia(Number(parado)))}. ` : ''}${ult}${c.personas ? ` Desde entonces, ${n}.` : ''}</small></div>`;
+  };
+  $('tp-estado').innerHTML = fila('Dólares', cobros.USD, !!parado) + fila('Euros', cobros.EUR, false)
+    + (usdParado() ? `<small style="display:block;margin-top:8px">Mientras tanto, el panel cobra en euros si no eliges otra cosa. ${parado ? 'Cuando vuelvan los dólares, quita la marca.' : 'Para saber si volvieron, haz tú un pedido pequeño en dólares: si se paga, esto se pone en verde solo.'}</small>` : '');
+  $('tp-parar').style.display = esAdmin ? '' : 'none';
+  $('tp-parar').textContent = parado ? 'Quitar la marca: volver a automático' : 'Marcar los dólares como parados';
+  // No se cambia la moneda de un pedido que ya se está rellenando: ahí solo sale el aviso
+  if (primera || antes !== usdParado()) {
+    if ($('np-form').style.display !== 'block') ponerMoneda('np-moneda');
+    if (!$('wa-texto').value.trim()) ponerMoneda('wa-moneda');
+  }
+  avisarMoneda();
+}
+$('tp-parar').onclick = async () => {
+  $('tp-parar').disabled = true;
+  const { data, error } = await sb.from('ajustes').update({ valor: parado ? null : String(Date.now()) }).eq('clave', 'usd_parado').select();
+  $('tp-parar').disabled = false;
+  $('tp-msg').textContent = error || !data.length ? 'No se pudo guardar.' : '';
+  mirarCobros();
+};
+setInterval(() => { if (!document.hidden && $('panel').style.display === 'block') mirarCobros(); }, 3 * 6e4);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('panel').style.display === 'block') mirarCobros(); });
 $('np-bdir').oninput = () => {
   if ($('np-muni').value) return;
   const m = municipioEn($('np-bdir').value, municipios.filter(x => x.precio != null));
