@@ -234,7 +234,7 @@ async function cargar() {
       <td>${esc(p.beneficiario_nombre)}<br><small>${esc(p.beneficiario_telefono)} · ${esc(p.beneficiario_direccion)}${p.municipio ? ` · <strong>${esc(p.municipio)}</strong>` : ''}</small></td>
       <td>${esc(p.combo_nombre)}${p.domicilio != null ? `<br><small>+ domicilio ${dinero(p.domicilio)}</small>` : ''}</td>
       <td><strong>${Number(p.amount).toFixed(2)} ${p.currency}</strong></td>
-      <td><span class="tag ${p.status}">${p.status}</span>${p.paid_at ? `<br><small>${new Date(p.paid_at).toLocaleString('es')}</small>` : ''}</td>
+      <td><span class="tag ${p.status}">${p.status}</span>${p.paid_at ? `<br><small>${new Date(p.paid_at).toLocaleString('es')}</small>` : ''}${p.anulado_por ? `<br><small>pagó con LF-${String(p.anulado_por).padStart(5, '0')}</small>` : ''}</td>
       <td>${admin && p.status === 'pagado' ? `<button onclick="entregar(${p.id})">Entregado</button>` : ''}</td>
     </tr>`).join('');
 }
@@ -529,7 +529,7 @@ function avisarMoneda() {
 for (const id of ['np-moneda', 'wa-moneda']) $(id).addEventListener('change', avisarMoneda);
 async function mirarCobros() {
   const [o, a] = await Promise.all([
-    sb.from('orders').select('id,user_id,currency,status,created_at,paid_at,combo_nombre,facturacion').order('created_at', { ascending: false }).limit(300),
+    sb.from('orders').select('id,user_id,currency,status,created_at,paid_at,combo_nombre,anulado_por,tropipay_url,facturacion').order('created_at', { ascending: false }).limit(300),
     sb.from('ajustes').select('*').eq('clave', 'usd_parado'),
   ]);
   if (o.error || a.error) { $('tp-estado').innerHTML = '<small>No se pudo comprobar. Se intentará otra vez en unos minutos.</small>'; return; }
@@ -556,6 +556,15 @@ async function mirarCobros() {
     if (!$('wa-texto').value.trim()) ponerMoneda('wa-moneda');
   }
   avisarMoneda();
+  limpiarEnlaces(o.data);
+}
+// Los cancelados que aún tienen página de pago en TropiPay se borran allí. Cada uno se intenta una vez por visita
+const limpiados = new Set();
+function limpiarEnlaces(pedidos) {
+  const faltan = pedidos.filter(p => p.status === 'cancelado' && p.tropipay_url && Date.now() - Date.parse(p.created_at) < 3 * 864e5 && !limpiados.has(p.id));
+  if (!esAdmin || !faltan.length) return;
+  faltan.forEach(p => limpiados.add(p.id));
+  sb.functions.invoke('crear-cobro', { body: { limpiar: true } });
 }
 $('tp-parar').onclick = async () => {
   $('tp-parar').disabled = true;
